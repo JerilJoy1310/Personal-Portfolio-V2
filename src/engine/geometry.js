@@ -1,0 +1,227 @@
+// Flat-shaded, vertex-coloured geometry built in code. No model files to download.
+// Vertex layout: position xyz, normal xyz, colour rgb + emissive, material (11 floats).
+// Materials: 0 matte, 1 foliage (sways), 2 water, 3 window glass, 4 gloss paint,
+// 5 cloud, 6 lamp (glows at night).
+
+import { rng, compose, mat4 } from './math.js';
+
+export const STRIDE = 11;
+export const MAT = { matte: 0, foliage: 1, water: 2, glass: 3, paint: 4, cloud: 5, lamp: 6 };
+
+// Tag a colour with a material: withMat(hex('#fff'), MAT.paint)
+export const withMat = (col, m) => [col[0], col[1], col[2], col[3] || 0, m];
+
+export class Geo {
+  constructor() {
+    this.data = [];
+    this.count = 0;
+  }
+
+  // `hint` is a point inside the solid; normals are flipped to face away from it,
+  // so winding order never matters.
+  tri(a, b, c, col, hint) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len < 1e-9) return;
+    nx /= len; ny /= len; nz /= len;
+    if (hint) {
+      const fx = (a[0] + b[0] + c[0]) / 3 - hint[0];
+      const fy = (a[1] + b[1] + c[1]) / 3 - hint[1];
+      const fz = (a[2] + b[2] + c[2]) / 3 - hint[2];
+      if (fx * nx + fy * ny + fz * nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    }
+    const e = col[3] || 0, mt = col[4] || 0;
+    const d = this.data;
+    d.push(a[0], a[1], a[2], nx, ny, nz, col[0], col[1], col[2], e, mt);
+    d.push(b[0], b[1], b[2], nx, ny, nz, col[0], col[1], col[2], e, mt);
+    d.push(c[0], c[1], c[2], nx, ny, nz, col[0], col[1], col[2], e, mt);
+    this.count += 3;
+  }
+
+  quad(a, b, c, d, col, hint) {
+    this.tri(a, b, c, col, hint);
+    this.tri(a, c, d, col, hint);
+  }
+
+  // Merge another geometry, transformed by m (rotation, translation, uniform scale).
+  add(g, m = null) {
+    const s = g.data, d = this.data;
+    for (let i = 0; i < s.length; i += STRIDE) {
+      let x = s[i], y = s[i + 1], z = s[i + 2], nx = s[i + 3], ny = s[i + 4], nz = s[i + 5];
+      if (m) {
+        const tx = m[0] * x + m[4] * y + m[8] * z + m[12];
+        const ty = m[1] * x + m[5] * y + m[9] * z + m[13];
+        const tz = m[2] * x + m[6] * y + m[10] * z + m[14];
+        const rx = m[0] * nx + m[4] * ny + m[8] * nz;
+        const ry = m[1] * nx + m[5] * ny + m[9] * nz;
+        const rz = m[2] * nx + m[6] * ny + m[10] * nz;
+        const l = Math.hypot(rx, ry, rz) || 1;
+        x = tx; y = ty; z = tz; nx = rx / l; ny = ry / l; nz = rz / l;
+      }
+      d.push(x, y, z, nx, ny, nz, s[i + 6], s[i + 7], s[i + 8], s[i + 9], s[i + 10]);
+    }
+    this.count += g.count;
+    return this;
+  }
+
+  // Shortcut: add with a composed transform.
+  place(g, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, roll = 0, s = 1) {
+    return this.add(g, compose(mat4(), x, y, z, yaw, pitch, roll, s));
+  }
+
+  // Re-tag every vertex with a material (handy for whole models).
+  material(m) {
+    for (let i = 10; i < this.data.length; i += STRIDE) this.data[i] = m;
+    return this;
+  }
+
+  toArray() {
+    return new Float32Array(this.data);
+  }
+}
+
+// Axis-aligned box centred on (x, y, z). Optional per-face colours.
+export function box(w, h, d, col, o = {}) {
+  const g = new Geo();
+  const x = o.x || 0, y = o.y || 0, z = o.z || 0;
+  const hw = w / 2, hh = h / 2, hd = d / 2;
+  const p = (sx, sy, sz) => [x + sx * hw, y + sy * hh, z + sz * hd];
+  const c = [x, y, z];
+  const side = o.side || col;
+  g.quad(p(-1, 1, -1), p(1, 1, -1), p(1, 1, 1), p(-1, 1, 1), o.top || col, c);
+  g.quad(p(-1, -1, -1), p(-1, -1, 1), p(1, -1, 1), p(1, -1, -1), o.bottom || col, c);
+  g.quad(p(1, -1, -1), p(1, -1, 1), p(1, 1, 1), p(1, 1, -1), side, c);
+  g.quad(p(-1, -1, -1), p(-1, 1, -1), p(-1, 1, 1), p(-1, -1, 1), side, c);
+  g.quad(p(-1, -1, 1), p(-1, 1, 1), p(1, 1, 1), p(1, -1, 1), o.front || col, c);
+  g.quad(p(-1, -1, -1), p(1, -1, -1), p(1, 1, -1), p(-1, 1, -1), o.back || col, c);
+  return g;
+}
+
+// Box standing on y = 0 (handy for buildings).
+export function block(w, h, d, col, o = {}) {
+  return box(w, h, d, col, { ...o, y: (o.y || 0) + h / 2 });
+}
+
+// Cylinder / cone / frustum from y to y + h, faceted.
+export function cylinder(rTop, rBottom, h, seg, col, o = {}) {
+  const g = new Geo();
+  const x = o.x || 0, y = o.y || 0, z = o.z || 0;
+  const c = [x, y + h / 2, z];
+  const off = o.angle || 0;
+  for (let i = 0; i < seg; i++) {
+    const a0 = off + (i / seg) * Math.PI * 2, a1 = off + ((i + 1) / seg) * Math.PI * 2;
+    const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+    const b0 = [x + c0 * rBottom, y, z + s0 * rBottom], b1 = [x + c1 * rBottom, y, z + s1 * rBottom];
+    const t0 = [x + c0 * rTop, y + h, z + s0 * rTop], t1 = [x + c1 * rTop, y + h, z + s1 * rTop];
+    const sideCol = o.sideFn ? o.sideFn(i) : col;
+    if (rTop > 0 && rBottom > 0) g.quad(b0, b1, t1, t0, sideCol, c);
+    else if (rTop > 0) g.tri(b0, t1, t0, sideCol, c);
+    else g.tri(b0, b1, [x, y + h, z], sideCol, c);
+    if (rTop > 0 && o.capTop !== false) g.tri([x, y + h, z], t0, t1, o.top || col, c);
+    if (rBottom > 0 && o.capBottom !== false) g.tri([x, y, z], b1, b0, o.bottom || col, c);
+  }
+  return g;
+}
+
+// Low-poly sphere. `jitter` roughens it into rocks, bushes and clouds.
+export function sphere(r, detail, col, o = {}) {
+  const t = (1 + Math.sqrt(5)) / 2;
+  let verts = [
+    [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t],
+    [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1],
+  ].map((v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; });
+  let faces = [
+    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+  ];
+  for (let k = 0; k < detail; k++) {
+    const cache = new Map();
+    const next = [];
+    const mid = (a, b) => {
+      const key = a < b ? a * 100000 + b : b * 100000 + a;
+      if (cache.has(key)) return cache.get(key);
+      const va = verts[a], vb = verts[b];
+      const m = [(va[0] + vb[0]) / 2, (va[1] + vb[1]) / 2, (va[2] + vb[2]) / 2];
+      const l = Math.hypot(m[0], m[1], m[2]);
+      verts.push([m[0] / l, m[1] / l, m[2] / l]);
+      cache.set(key, verts.length - 1);
+      return verts.length - 1;
+    };
+    for (const [a, b, c] of faces) {
+      const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+      next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+    }
+    faces = next;
+  }
+  const rand = rng(o.seed ?? 1);
+  const j = o.jitter || 0, sy = o.squash || 1;
+  const x = o.x || 0, y = o.y || 0, z = o.z || 0;
+  const pts = verts.map((v) => {
+    const k = r * (1 + (rand() * 2 - 1) * j);
+    return [x + v[0] * k, y + v[1] * k * sy, z + v[2] * k];
+  });
+  const g = new Geo();
+  const c = [x, y, z];
+  for (const [a, b, cc] of faces) {
+    const fc = typeof col === 'function' ? col((pts[a][1] + pts[b][1] + pts[cc][1]) / 3 - y) : col;
+    g.tri(pts[a], pts[b], pts[cc], fc, c);
+  }
+  return g;
+}
+
+// Flat ring on the ground (facing up).
+export function ring(rIn, rOut, seg, col, o = {}) {
+  const g = new Geo();
+  const x = o.x || 0, y = o.y || 0, z = o.z || 0;
+  const below = [x, y - 1, z];
+  const a0 = o.from ?? 0, a1 = o.to ?? Math.PI * 2;
+  for (let i = 0; i < seg; i++) {
+    const t0 = a0 + ((a1 - a0) * i) / seg, t1 = a0 + ((a1 - a0) * (i + 1)) / seg;
+    const p = (r, t) => [x + Math.cos(t) * r, y, z + Math.sin(t) * r];
+    g.quad(p(rIn, t0), p(rOut, t0), p(rOut, t1), p(rIn, t1), col, below);
+  }
+  return g;
+}
+
+// Flat disc on the ground (facing up).
+export function disc(r, seg, col, o = {}) {
+  const g = new Geo();
+  const x = o.x || 0, y = o.y || 0, z = o.z || 0;
+  const below = [x, y - 1, z];
+  for (let i = 0; i < seg; i++) {
+    const t0 = (i / seg) * Math.PI * 2, t1 = ((i + 1) / seg) * Math.PI * 2;
+    g.tri([x, y, z], [x + Math.cos(t0) * r, y, z + Math.sin(t0) * r], [x + Math.cos(t1) * r, y, z + Math.sin(t1) * r], col, below);
+  }
+  return g;
+}
+
+// Flat strip along a polyline of [x, z] points (roads, paths).
+export function strip(points, width, col, y = 0.02) {
+  const g = new Geo();
+  const hw = width / 2;
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x0, z0] = points[i], [x1, z1] = points[i + 1];
+    const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1;
+    const nx = (-dz / l) * hw, nz = (dx / l) * hw;
+    g.quad([x0 + nx, y, z0 + nz], [x1 + nx, y, z1 + nz], [x1 - nx, y, z1 - nz], [x0 - nx, y, z0 - nz], col, [x0, y - 1, z0]);
+  }
+  return g;
+}
+
+// Triangular prism roof: ridge along X, slopes down to ±d/2.
+export function roof(w, h, d, col, o = {}) {
+  const g = new Geo();
+  const x = o.x || 0, y = o.y || 0, z = o.z || 0;
+  const hw = w / 2, hd = d / 2;
+  const c = [x, y + h / 3, z];
+  const A = [x - hw, y, z - hd], B = [x + hw, y, z - hd], C = [x + hw, y, z + hd], D = [x - hw, y, z + hd];
+  const E = [x - hw, y + h, z], F = [x + hw, y + h, z];
+  g.quad(A, B, F, E, col, c);
+  g.quad(D, C, F, E, col, c);
+  g.tri(A, E, D, o.gable || col, c);
+  g.tri(B, F, C, o.gable || col, c);
+  g.quad(A, B, C, D, col, c);
+  return g;
+}

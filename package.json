@@ -1,0 +1,11 @@
+{
+  "name": "jeril-joy-joseph-portfolio",
+  "version": "2.0.0",
+  "private": true,
+  "description": "A drive-around 3D island portfolio for Jeril Joy Joseph. Plain WebGL2, no build step.",
+  "type": "module",
+  "scripts": {
+    "render": "node scripts/render-classic.mjs",
+    "start": "python3 -m http.server 8080"
+  }
+}

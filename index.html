@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Jeril Joy Joseph | AI Cloud &amp; Data Engineering</title>
+  <meta name="description" content="Jeril Joy Joseph, Senior Manager – AI/ML &amp; Program Lead at CareerTiQ (client: Google Cloud). Drive around a small 3D island to explore his work, projects and certifications.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Jeril Joy Joseph | AI Cloud &amp; Data Engineering">
+  <meta property="og:description" content="An island you can drive around: work, projects, skills and certifications of Jeril Joy Joseph.">
+  <meta property="og:image" content="og-image.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#efd9c6">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Gabarito:wght@600;700;800&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"Person","name":"Jeril Joy Joseph","jobTitle":"Senior Manager – AI/ML & Program Lead","worksFor":{"@type":"Organization","name":"CareerTiQ"},"address":{"@type":"PostalAddress","addressLocality":"Kottayam","addressRegion":"Kerala","addressCountry":"IN"},"alumniOf":"Amal Jyothi College of Engineering","sameAs":["https://www.linkedin.com/in/jeril-joy-joseph/","https://github.com/JerilJoy1310"]}
+  </script>
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <div id="labels" class="labels" aria-hidden="true"></div>
+  <p id="status" class="visually-hidden" role="status" aria-live="polite"></p>
+
+  <section id="intro" class="intro" aria-labelledby="intro-name">
+    <div class="intro__copy">
+      <h1 id="intro-name" data-bind="name">Jeril Joy Joseph</h1>
+      <p class="intro__headline" data-bind="headline">AI Cloud &amp; Data Engineering</p>
+      <p class="intro__role" data-bind="currentRole"></p>
+      <div class="intro__actions">
+        <button class="btn btn--primary" id="start" type="button" disabled>Building the island…</button>
+        <button class="btn" id="tour-intro" type="button" disabled>Take the guided tour</button>
+        <button class="btn btn--quiet" id="open-classic-intro" type="button">Read the classic version</button>
+      </div>
+      <p class="intro__hint">Drive to each landmark to read about it. Keys: WASD or arrows. On a phone, use the stick.</p>
+    </div>
+  </section>
+
+  <header id="hud" class="hud" hidden>
+    <div class="hud__id">
+      <strong data-bind="name">Jeril Joy Joseph</strong>
+      <span data-bind="headline"></span>
+    </div>
+    <nav class="hud__actions" aria-label="Island controls">
+      <button class="btn btn--small" id="autopilot" type="button" aria-pressed="false">Autopilot tour</button>
+      <button class="btn btn--small" id="daynight" type="button" aria-pressed="false">Night mode</button>
+      <button class="btn btn--small" id="open-classic" type="button">Classic view</button>
+      <button class="btn btn--small" id="help" type="button" aria-expanded="false" aria-controls="help-pop">Controls</button>
+    </nav>
+  </header>
+
+  <div id="help-pop" class="help" hidden>
+    <h2>Controls</h2>
+    <dl>
+      <div><dt><kbd>W</kbd> <kbd>↑</kbd></dt><dd>Drive</dd></div>
+      <div><dt><kbd>S</kbd> <kbd>↓</kbd></dt><dd>Brake and reverse</dd></div>
+      <div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Steer</dd></div>
+      <div><dt><kbd>Shift</kbd></dt><dd>Boost</dd></div>
+      <div><dt><kbd>Space</kbd></dt><dd>Handbrake drift</dd></div>
+      <div><dt><kbd>H</kbd></dt><dd>Horn</dd></div>
+      <div><dt><kbd>N</kbd></dt><dd>Night mode</dd></div>
+      <div><dt><kbd>R</kbd></dt><dd>Back to the start</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Close a panel</dd></div>
+    </dl>
+    <p>On a touchscreen, point the stick where you want to go.</p>
+  </div>
+
+  <aside id="panel" class="panel" role="region" aria-label="Details" hidden>
+    <button class="panel__close btn btn--small" id="panel-close" type="button">Close</button>
+    <div id="panel-body" class="panel__body"></div>
+  </aside>
+
+  <div id="touch" class="touch" hidden>
+    <div class="stick" id="stick" aria-hidden="true"><div class="stick__knob"></div></div>
+    <button class="btn boost" id="boost" type="button">Boost</button>
+  </div>
+
+  <div id="toast" class="toast" aria-hidden="true"></div>
+
+  <main id="classic" class="classic">
+    <div class="classic__bar">
+      <button class="btn btn--small" id="classic-back" type="button">Back to the island</button>
+    </div>
+    <p id="classic-notice" class="classic__notice" hidden></p>
+    <!-- classic:start -->
+
+  <div class="classic__inner">
+    <header class="classic__head">
+      <h1 id="classic-title" tabindex="-1">Jeril Joy Joseph</h1>
+      <p class="lede">AI Cloud &amp; Data Engineering</p>
+      <p class="meta"><span>Senior Manager – AI/ML &amp; Program Lead at CareerTiQ (client: Google Cloud)</span><span>Kottayam, Kerala, India</span></p>
+      <p class="classic__links">
+        <a href="mailto:jeriljoyjoseph2000@gmail.com">jeriljoyjoseph2000@gmail.com</a>
+        <a href="https://www.linkedin.com/in/jeril-joy-joseph/" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="https://github.com/JerilJoy1310" target="_blank" rel="noopener">GitHub</a>
+      </p>
+    </header>
+    <nav class="classic__nav" aria-label="Sections">
+      <a href="#c-about">About</a><a href="#c-experience">Experience</a><a href="#c-projects">Projects</a><a href="#c-skills">Skills</a><a href="#c-certifications">Certifications</a><a href="#c-education">Education</a><a href="#c-honors">Honors</a>
+    </nav>
+    <section id="c-about" aria-labelledby="c-about-h"><h2 id="c-about-h">About</h2><p>As a professional with a Bachelor of Technology (Honors) in Electronics and Communication Engineering and a Minor in Machine Learning from Amal Jyothi College of Engineering, I have built my career at the intersection of AI/ML, software development, and operations.</p><p>My experience spans roles such as Senior Manager for Tech and Operations, Client Google, at CareerTiQ, where I’ve led strategic collaborations, orchestrated technical initiatives, and delivered measurable outcomes by uniting cross-functional teams.</p><p>My background includes designing predictive ML models, developing AI-powered solutions like LLM-based chatbots, advancing digital circuit design in VLSI systems, and crafting user-centric applications with modern frameworks.</p><p>At CareerTiQ, an EdTech platform dedicated to empowering learners and professionals, we focus on simplifying education through industry-recognized programs tailored to real-world needs, from IT skilling to executive education and campus hiring solutions. Our mission is clear: Talent | Career: Choose the Best!</p><p>Contact me if you’d like to explore how we can support your growth journey.</p><p class="muted">Languages: Malayalam (native or bilingual), English (full professional), Hindi (professional working), Arabic (elementary).</p></section>
+    <section id="c-experience" aria-labelledby="c-experience-h"><h2 id="c-experience-h">Experience</h2><section class="entry"><h3>CareerTiQ</h3><article class="role"><h4>Senior Manager – AI/ML &amp; Program Lead (Client - Google Cloud)</h4><p class="meta"><span>Feb 2024 – Present</span><span>Full-time, APAC, hybrid</span></p><ul class="points"><li>Leading AI/ML, Generative AI, Agentic AI, Cloud, automation, and emerging technology initiatives.</li><li>Designing and developing LLM-powered solutions for intelligent automation, document processing, summarization, search, and enterprise workflows.</li><li>Building Agentic AI solutions using AI agents, LLM orchestration, tool integration, workflow automation, and autonomous task execution.</li><li>Developing and deploying ML models and AI pipelines for predictive analytics, optimization, engagement scoring, and data-driven decision-making.</li><li>Applying Prompt Engineering, RAG, LLM integrations, and AI orchestration to solve real-world business challenges.</li><li>Engineering production-ready AI/ML applications, REST APIs, ML pipelines, and cloud solutions with CI/CD and scalable deployment.</li><li>Leading strategic collaboration with Google Cloud for cloud learning, global certifications, workforce transformation, and technology initiatives.</li><li>Managing end-to-end Google Cloud training and certification programs with internal teams, academic institutions, and Google stakeholders.</li><li>Driving adoption of Cloud, Generative AI, and emerging technologies through workshops, certification pathways, and institutional programs.</li><li>Leading cross-functional teams across AI/ML, engineering, data, product, design, and operations to deliver scalable solutions.</li><li>Overseeing system architecture, technical roadmaps, platform integrations, and technology decisions.</li><li>Establishing governance, KPIs, and operational processes to improve productivity, accountability, and project outcomes.</li><li>Coordinating with universities, faculty, industry partners, and enterprise stakeholders for large-scale technology programs.</li><li>Driving AI, automation, and product engineering initiatives focused on innovation, operational excellence, and measurable business outcomes.</li><li>Enabling industry–academia collaboration through AI/ML, Cloud, Generative AI, innovation, and future-ready technology programs.</li></ul></article></section><section class="entry"><h3>Department of Science &amp; Technology, Government of India</h3><article class="role"><h4>Project Engineer - Science Excursion - Program by DST, Govt of India</h4><p class="meta"><span>Aug 2023 – Present</span><span>Part-time, Delhi, India, hybrid</span></p><ul class="points"><li>Led research and development initiatives in emerging technologies, fostering innovation across startup ecosystems.</li><li>Designed &amp; executed proof-of-concept (PoC) projects, collaborating with industry experts to refine and validate solutions.</li><li>Partnered with startup teams and entrepreneurs to accelerate adoption of cutting-edge technological solutions.</li><li>Managed end-to-end prototype development, testing, and iteration, ensuring successful execution of innovation projects.</li><li>Conducted market research and feasibility studies to align technological innovations with business objectives.</li><li>Supported startups in fundraising by assisting with grant writing, investment proposals, and funding applications.</li></ul></article></section><section class="entry"><h3>Harvard Project for Asian and International Relations (HPAIR)</h3><article class="role"><h4>Delegate &amp; Speaker</h4><p class="meta"><span>Aug 2026 – Present</span><span>Full-time, California, United States, remote</span></p><ul class="points"><li>Selected as a delegate and speaker for the Harvard Project for Asian and International Relations (HPAIR), connecting with a diverse global community of students, young professionals, entrepreneurs, and leaders.</li><li>Participated in discussions on global affairs, innovation, technology, entrepreneurship, leadership, and emerging opportunities across Asia and the international community.</li><li>Explored emerging trends in technology, business, AI, entrepreneurship, and leadership through conference sessions and collaborative interactions.</li><li>Built meaningful connections with an international network of ambitious young leaders, innovators, and changemakers.</li></ul></article></section><section class="entry"><h3>GrowthX®</h3><article class="role"><h4>Member</h4><p class="meta"><span>Aug 2026 – Present</span><span>Bengaluru, Karnataka, India, hybrid</span></p><ul class="points"><li>Member of the GrowthX professional community focused on learning, networking, and practical insights across business, growth, technology, and leadership.</li><li>Participate in discussions and learning opportunities around growth strategies, startups, product, marketing, and business development.</li></ul></article></section><section class="entry"><h3>Rewriting the Code</h3><article class="role"><h4>Mentor</h4><p class="meta"><span>Apr 2026 – Present</span></p></article></section><section class="entry"><h3>McKinsey &amp; Company</h3><article class="role"><h4>Forward Learner</h4><p class="meta"><span>Apr 2026 – Present</span><span>Part-time</span></p><ul class="points"><li>Passionate learner with a strong interest in problem-solving, technology, AI/ML, business strategy, and innovation, enhancing analytical, leadership, and communication skills through the McKinsey Forward program.</li></ul></article></section><section class="entry"><h3>Google Developer Groups - India</h3><article class="role"><h4>Google Developer Community</h4><p class="meta"><span>Jan 2026 – Present</span></p><ul class="points"><li>Exploring innovation through Google Developer Groups (GDG) with a focus on AI, cloud, web technologies, and community-driven learning.</li></ul></article></section><section class="entry"><h3>Stealth Mode</h3><article class="role"><h4>Building Something Unique.</h4><p class="meta"><span>Mar 2026 – Present</span><span>Self-employed</span></p></article></section><section class="entry"><h3>Freelancer - Self employed</h3><article class="role"><h4>Software Engineer, VLSI Designer, Project Engineer</h4><p class="meta"><span>Jan 2020 – Present</span><span>Freelance, Hybrid</span></p><h4>Software Engineer</h4><ul class="points"><li>Designed and developed efficient, scalable, and user-friendly software applications tailored to diverse business needs.</li><li>Proficient in multiple programming languages, modern frameworks, and agile development methodologies.</li><li>Skilled in end-to-end software lifecycle management, from requirements gathering to deployment and maintenance.</li></ul><h4>VLSI Designer</h4><ul class="points"><li>Specialized in ASIC and FPGA design with expertise across the full VLSI flow, from concept to tape-out.</li><li>Optimized chip performance, power consumption, and area utilization for high-efficiency designs.</li><li>Hands-on experience in advanced digital circuit design, verification, and hardware-software co-design.</li></ul><h4>Project Engineer</h4><ul class="points"><li>Successfully delivered complex engineering projects on time and within budget through structured planning and execution.</li><li>Led cross-functional teams, aligning technical workflows with organizational goals and stakeholder expectations.</li><li>Applied strong analytical and problem-solving skills to ensure project quality, compliance, and risk mitigation.</li></ul></article></section><section class="entry"><h3>Dept of ECE, AJCE</h3><article class="role"><h4>President of ECE Association</h4><p class="meta"><span>Mar 2022 – Jul 2023</span><span>Full-time, Kanjirapalli, Kerala, India</span></p><ul class="points"><li>Provided visionary leadership, guiding the association towards academic, technical, and extracurricular excellence.</li><li>Organized technical seminars, workshops, and the flagship TARANG 2.0 Tech Fest, boosting student participation and skill development.</li><li>Facilitated industry connections through guest lectures and industrial visits, bridging the gap between academia and industry.</li><li>Launched academic support initiatives such as study groups, peer tutoring, and resource-sharing platforms.</li><li>Executed promotional campaigns to maximize event visibility, achieving record-breaking student turnout.</li></ul></article><article class="role"><h4>Chaired Tarang 2.0 Tech Fest Azure 2023</h4><p class="meta"><span>Apr 2023</span><span>Full-time, Kanjirapalli, Kerala, India</span></p><ul class="points"><li>Formulated a comprehensive event strategy, defining objectives, timelines, and budgets.</li><li>Secured sponsorships &amp; funding, managing finances to support large-scale workshops, talks, and competitions.</li><li>Coordinated with industry experts &amp; speakers, curating technical sessions and interactive workshops for 1,000+ participants.</li></ul></article></section><section class="entry"><h3>Amal Jyothi College of Engineering-Autonomous</h3><article class="role"><h4>Batch Representative For Department Advisory Committee [DAC]</h4><p class="meta"><span>Jan 2021 – Jul 2023</span><span>Full-time, Kanjirapalli, Kerala, India</span></p><ul class="points"><li>Represented student interests within the DAC, ensuring concerns and feedback were addressed in departmental decisions.</li><li>Contributed to curriculum development, recommending updates aligned with industry trends and emerging technologies.</li><li>Mentored junior students, encouraging academic and extracurricular growth within the department.</li></ul></article></section><section class="entry"><h3>TECHMAGHI</h3><article class="role"><h4>Student Intern</h4><p class="meta"><span>Dec 2022 – May 2023</span><span>Internship, Remote</span></p><ul class="points"><li>Gained hands-on experience with electric vehicle technologies, exploring design, performance, and sustainability aspects.</li><li>Contributed to research projects on EV innovation, charging infrastructure, and future mobility solutions.</li><li>Tested and evaluated cutting-edge EV models, developing practical knowledge of next-generation automotive systems.</li></ul></article></section><section class="entry"><h3>KELTRON ADVANCED STUDIES</h3><article class="role"><h4>Student Intern</h4><p class="meta"><span>Jul 2022 – Aug 2022</span><span>Internship, Ernakulam, Kerala, India</span></p><ul class="points"><li>Assisted network administrators in configuring and maintaining network infrastructure.</li><li>Learned about subnetting, IP address allocation, DNS management, the OSI model and TCP/IP.</li><li>Explored security measures like firewalls and intrusion detection systems.</li><li>Practiced crimping techniques for Ethernet cables.</li></ul></article></section><section class="entry"><h3>Dept of ECE, AJCE</h3><article class="role"><h4>PCB Design - Student Intern using Altium</h4><p class="meta"><span>May 2022 – Jun 2022</span><span>Kanjirapalli, Kerala, India</span></p><ul class="points"><li>Designed and developed printed circuit boards (PCBs) using Altium Designer, covering schematic capture, component placement, and routing.</li><li>Performed Design Rule Checks (DRC) and electrical rule validations to ensure compliance with industry standards.</li><li>Optimized layouts for manufacturability, reliability, and performance, considering thermal management and EMI constraints.</li></ul></article></section><section class="entry"><h3>Amazon</h3><article class="role"><h4>Software Engineer Intern</h4><p class="meta"><span>Aug 2021 – Jan 2022</span><span>Internship, Hyderabad, Telangana, India, remote</span></p><ul class="points"><li>Project: Development of an Inventory Management Application, aimed at streamlining inventory tracking with real-time accuracy across warehouses.</li><li>Front-end: React.js, HTML5, CSS3, JavaScript, Redux. Back-end: Node.js, Express.js.</li><li>Data and cloud: MongoDB, DynamoDB, AWS Lambda, AWS S3. RESTful APIs.</li><li>Docker, Kubernetes, Jenkins and GitHub Actions for delivery; Git and GitHub for version control.</li></ul></article></section><section class="entry"><h3>Dept of ECE, AJCE</h3><article class="role"><h4>Student Intern - Advanced Python Programming</h4><p class="meta"><span>Jul 2020 – Aug 2020</span><span>Kanjirapalli, Kerala, India</span></p><ul class="points"><li>Tackled complex coding challenges in advanced Python with mentors and peers, applying theoretical knowledge to real-world projects.</li></ul></article><article class="role"><h4>Student Intern - Proteus Software</h4><p class="meta"><span>Jul 2020 – Aug 2020</span><span>Kanjirapalli, Kerala, India</span></p><ul class="points"><li>Contributed to the Proteus project, learning from experienced mentors and gaining hands-on experience with the tool.</li></ul></article></section><section class="entry"><h3>The Climber</h3><article class="role"><h4>Business Analyst</h4><p class="meta"><span>Jun 2020 – Jul 2020</span><span>Part-time, Bengaluru, Karnataka, India, hybrid</span></p><ul class="points"><li>Conducted data analysis and market research to identify trends, competitors, and customer preferences.</li><li>Generated reports and dashboards to communicate data-driven insights to the management team.</li><li>Contributed to strategic planning with data-driven recommendations and presentations to stakeholders.</li></ul></article></section><section class="entry"><h3>MyCaptain</h3><article class="role"><h4>Campus Ambassador</h4><p class="meta"><span>Jun 2020 – Jul 2020</span><span>Part-time, Kerala, India</span></p><ul class="points"><li>Promoted MyCaptain’s courses and workshops, and created posts, articles, and videos about its programs.</li><li>Organized and hosted virtual events and webinars for fellow students.</li><li>Gathered participant feedback and connected with student organizations and institutions to expand reach.</li></ul></article></section></section>
+    <section id="c-projects" aria-labelledby="c-projects-h"><h2 id="c-projects-h">Projects</h2>
+    
+      <section class="entry">
+        <h3>World Startup Atlas</h3>
+        <p class="meta"><span>Aug 2026 – Present</span></p>
+        <p>A global platform that makes the world’s startup ecosystem easier to discover, understand, and navigate: startups, founders, investors, accelerators, GCCs, industries and funding stages across countries and cities, in Map, List and Wall views.</p>
+        <p class="muted small">Skills: Artificial Intelligence (AI), Geological Mapping</p>
+        <p><a href="https://www.worldstartupatlas.com/" target="_blank" rel="noopener">Visit worldstartupatlas.com</a></p>
+      </section>
+      <section class="entry">
+        <h3>Nature-Risk &amp; ESG Credit Intelligence Dashboard</h3>
+        <p class="meta"><span>Aug 2026 – Present</span></p>
+        <p>A prototype for a Vietnamese banking portfolio that combines geospatial intelligence, field verification and environmental risk data so credit-risk teams can map lending exposure, spot nature-sensitive assets and flag borrowers that cross escalation thresholds.</p>
+        <p class="muted small">Skills: Artificial Intelligence (AI), Project Management</p>
+        
+      </section>
+      <section class="entry">
+        <h3>BIDV nature exposure platform</h3>
+        <p class="meta"><span>Aug 2026 – Present</span></p>
+        <p>A nature-risk and ESG credit intelligence platform designed for the Bank for Investment and Development of Vietnam (BIDV), assessing biodiversity, protected-area, freshwater and habitat-related risks across the bank’s lending portfolio.</p>
+        <p class="muted small">Skills: Artificial Intelligence (AI), HTML5</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Agentic Research Assistant Citation</h3>
+        <p class="meta"><span>Jul 2025 – Present</span></p>
+        <p>An agentic AI tool that lets users upload text or documents, ask questions, and get accurate, cited answers using FAISS, LangChain, and OpenAI.</p>
+        <p class="muted small">Skills: Artificial Intelligence (AI), Python, Machine Learning</p>
+        
+      </section>
+      <section class="entry">
+        <h3>WanderMate v2</h3>
+        <p class="meta"><span>Jul 2025 – Present</span></p>
+        <p>An agentic AI travel planner: visualize destinations, get flight and hotel recommendations, track pricing trends, estimate the total budget and receive personalized OpenAI-based travel tips.</p>
+        <p class="muted small">Skills: Artificial Intelligence (AI), Natural Language Processing (NLP)</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Agentic Financial Advisor</h3>
+        <p class="meta"><span>Jun 2025 – Present</span></p>
+        <p>Takes stock tickers, fetches real-time financial data with yFinance and visualizes intraday price trends, built around EEAT principles of transparency and credibility.</p>
+        <p class="muted small">Skills: Artificial Intelligence (AI), Python, Machine Learning</p>
+        
+      </section>
+      <section class="entry">
+        <h3>CiteMate</h3>
+        <p class="meta"><span>May 2025 – Present</span></p>
+        <p>An agentic AI tool for researchers: upload documents, ask questions, and get context-aware answers with citations, using FAISS, LangChain, and OpenAI.</p>
+        <p class="muted small">Skills: Artificial Intelligence (AI)</p>
+        
+      </section>
+      <section class="entry">
+        <h3>WanderMate Agentic Travel</h3>
+        <p class="meta"><span>Apr 2025 – Present</span></p>
+        <p>A travel chatbot that suggests destinations, maps routes, finds hotels, shows live flight and train fares, and offers food and budget tips. Built with Streamlit, OpenAI, Plotly, and travel APIs.</p>
+        <p class="muted small">Skills: Artificial Intelligence (AI)</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Vuegenix Tech website</h3>
+        <p class="meta"><span>Dec 2023 – Present</span></p>
+        <p>Website for Vuegenix Tech, the IT services arm of Velvetvue, which brings technology to event management companies.</p>
+        
+        
+      </section>
+      <section class="entry">
+        <h3>Velvet Vue Events website</h3>
+        <p class="meta"><span>Nov 2023 – Present</span></p>
+        <p>Website for Velvet Vue Events, an event services and intimate weddings company, built with a team of eight contributors.</p>
+        
+        
+      </section>
+      <section class="entry">
+        <h3>100 Days of RTL</h3>
+        <p class="meta"><span>Oct 2023 – Present</span></p>
+        <p>100 Verilog modules and test benches in 100 days, each simulated and verified in ModelSim, building a reusable library for digital design.</p>
+        <p class="muted small">Skills: VLSI</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Science Excursion</h3>
+        <p class="meta"><span>Aug 2023 – Apr 2024</span></p>
+        <p>Project Engineer and team lead for the Science Excursion project by the Department of Science and Technology, Government of India, executed by Amal Jyothi College of Engineering: coordination, website and software development, and partnerships to spark STEM interest among India’s youth.</p>
+        <p class="muted small">Skills: Project Management, Web Development</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Skill Development Center website</h3>
+        <p class="meta"><span>Jan 2024 – Feb 2024</span></p>
+        <p>Website for a skill development center, in association with Royal Enfield and Eicher Foundation.</p>
+        <p class="muted small">Skills: HTML, CSS</p>
+        
+      </section>
+      <section class="entry">
+        <h3>G.Cr Monitoring System</h3>
+        <p class="meta"><span>Sep 2022 – Present</span></p>
+        <p>G.Cr Meter, a glucose and creatinine monitoring system, supported by SCTIMST Trivandrum and IIST Trivandrum.</p>
+        <p class="muted small">Skills: Project Management, Leadership Development</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Multiparameter Voltage Monitoring System Using IoT</h3>
+        <p class="meta"><span>Jan 2023 – Jun 2023</span></p>
+        <p>Honors mini project: a device that records energy consumption, voltage, current, power factor, frequency, power and tariff rates.</p>
+        <p class="muted small">Skills: Python, Machine Learning</p>
+        
+      </section>
+      <section class="entry">
+        <h3>TARANG 2.0 web page</h3>
+        <p class="meta"><span>Apr 2023 – May 2023</span></p>
+        <p>Registration website for the Tarang 2.0 tech fest, built in HTML and CSS with the media team.</p>
+        <p class="muted small">Skills: Web Design, HTML</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Language detection using Python</h3>
+        <p class="meta"><span>Jun 2022 – Nov 2022</span></p>
+        <p>Minor mini project that detects the language of words or sentences from a predefined dataset.</p>
+        <p class="muted small">Skills: Python, Machine Learning</p>
+        
+      </section>
+      <section class="entry">
+        <h3>LED chaser circuit with PCB design</h3>
+        <p class="meta"><span>May 2022 – Jul 2022</span></p>
+        <p>An LED chaser circuit built on a 555 timer IC and converted to a PCB in Altium.</p>
+        <p class="muted small">Skills: Altium Designer</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Auto Irrigation System</h3>
+        <p class="meta"><span>Feb 2022 – May 2022</span></p>
+        <p>A smart plant watering system on Arduino Uno that waters plants only during daylight when a soil moisture sensor reads dry.</p>
+        <p class="muted small">Skills: Project Management, Arduino</p>
+        
+      </section>
+      <section class="entry">
+        <h3>Inventory Management Application</h3>
+        <p class="meta"><span>Aug 2021 – Jan 2022</span></p>
+        <p>Amazon internship project to streamline inventory tracking with real-time accuracy across warehouses (React, Node.js, AWS, Docker, Kubernetes).</p>
+        
+        
+      </section>
+      <section class="entry">
+        <h3>Arduino Based Robot</h3>
+        <p class="meta"><span>Aug 2017 – Sep 2017</span></p>
+        <p>Built line-following and other robotic systems in an Arduino robotics workshop at Placid Vidya Vihar.</p>
+        <p class="muted small">Skills: Arduino</p>
+        
+      </section></section>
+    <section id="c-skills" aria-labelledby="c-skills-h"><h2 id="c-skills-h">Skills</h2>
+    <p class="muted">Top skills on LinkedIn: Application-Specific Integrated Circuits (ASIC), System on a Chip (SoC), React.js.</p>
+    <h3>AI and machine learning</h3><ul class="chips"><li>Artificial Intelligence (AI)</li><li>Machine Learning</li><li>Generative AI</li><li>Agentic AI</li><li>LLM orchestration</li><li>RAG</li><li>Prompt Engineering</li><li>Natural Language Processing (NLP)</li><li>LangChain</li><li>FAISS</li><li>Robotic Process Automation (RPA)</li></ul><h3>Cloud and data</h3><ul class="chips"><li>Google Cloud</li><li>AWS Lambda</li><li>AWS S3</li><li>DynamoDB</li><li>MongoDB</li><li>SQL</li><li>Docker</li><li>Kubernetes</li><li>CI/CD</li><li>Jenkins</li><li>GitHub Actions</li><li>REST APIs</li></ul><h3>Software</h3><ul class="chips"><li>Python</li><li>JavaScript</li><li>React.js</li><li>Redux</li><li>Node.js</li><li>Express.js</li><li>HTML5</li><li>CSS3</li><li>C#</li><li>PHP</li><li>Streamlit</li><li>Git</li><li>MATLAB</li></ul><h3>Chips and hardware</h3><ul class="chips"><li>ASIC</li><li>System on a Chip (SoC)</li><li>FPGA</li><li>VLSI CAD</li><li>Verilog</li><li>ModelSim</li><li>Altium Designer</li><li>Arduino</li><li>Proteus</li></ul><h3>Networks and security</h3><ul class="chips"><li>TCP/IP</li><li>Network Administration</li><li>Cybersecurity</li><li>DDoS Mitigation</li></ul><h3>Leadership</h3><ul class="chips"><li>Project Management</li><li>Organizational Leadership</li><li>Leadership Development</li><li>Communication</li><li>Negotiation</li><li>Written Communication</li></ul></section>
+    <section id="c-certifications" aria-labelledby="c-certifications-h"><h2 id="c-certifications-h">Certifications</h2>
+    <p class="muted">26 licenses and certificates, grouped by issuer.</p>
+    
+      <h3>Google</h3>
+      <ul class="dated"><li><span>Google Cloud Computing</span><span class="muted">Oct 2026</span></li><li><span>Google Cloud Certificate Engineer</span><span class="muted"></span></li><li><span>Google Gen AI</span><span class="muted">Oct 2026</span></li></ul>
+      <h3>Anthropic</h3>
+      <ul class="dated"><li><span>Claude Academy: Introduction to Claude Cowork</span><span class="muted">Aug 2026</span></li><li><span>AI Fluency Framework &amp; Foundation</span><span class="muted">Jun 2026</span></li></ul>
+      <h3>IBM</h3>
+      <ul class="dated"><li><span>AI for Educators</span><span class="muted">Jun 2026</span></li><li><span>Generative AI</span><span class="muted">Jun 2026</span></li><li><span>IBM Robotic Process Automation - Basic</span><span class="muted">Oct 2023</span></li></ul>
+      <h3>Commonwealth Bank</h3>
+      <ul class="dated"><li><span>You x CommBank Job Simulation</span><span class="muted">May 2026</span></li></ul>
+      <h3>Databricks</h3>
+      <ul class="dated"><li><span>Generative AI</span><span class="muted">Jul 2025, Expires Jul 2027</span></li></ul>
+      <h3>Forage</h3>
+      <ul class="dated"><li><span>AWS APAC - Solutions Architecture Job Simulation</span><span class="muted">Feb 2025</span></li><li><span>Accenture Nordics Developer</span><span class="muted">Dec 2022</span></li><li><span>Accenture Consultant Virtual Experience Program</span><span class="muted">Dec 2022</span></li></ul>
+      <h3>HackerRank</h3>
+      <ul class="dated"><li><span>JavaScript Specialist Certification</span><span class="muted">Jun 2024</span></li><li><span>Certified Software Engineer</span><span class="muted">May 2024</span></li><li><span>SQL</span><span class="muted">May 2024</span></li></ul>
+      <h3>Fortinet</h3>
+      <ul class="dated"><li><span>Fortinet Certified Associate Cybersecurity</span><span class="muted">May 2024, Expired May 2026</span></li></ul>
+      <h3>IIRS, ISRO</h3>
+      <ul class="dated"><li><span>Geoprocessing using Python (WgCAPD)</span><span class="muted">Jul 2023</span></li><li><span>Applications of Machine Learning in Urban Studies</span><span class="muted">Jun 2023</span></li></ul>
+      <h3>Udemy</h3>
+      <ul class="dated"><li><span>Salesforce Certified Administrator (SCA)</span><span class="muted">Apr 2023</span></li></ul>
+      <h3>Coursera</h3>
+      <ul class="dated"><li><span>Foundations of Project Management</span><span class="muted">Mar 2023</span></li></ul>
+      <h3>Cisco</h3>
+      <ul class="dated"><li><span>Introduction to Cybersecurity</span><span class="muted">Nov 2022</span></li></ul>
+      <h3>Amal Jyothi College of Engineering</h3>
+      <ul class="dated"><li><span>LaTeX</span><span class="muted">Sep 2022</span></li></ul>
+      <h3>IIT Kharagpur, NPTEL</h3>
+      <ul class="dated"><li><span>Plastic Waste Management</span><span class="muted">Aug 2022</span></li></ul>
+      <h3>My Captain</h3>
+      <ul class="dated"><li><span>Android App Development</span><span class="muted">Aug 2020</span></li><li><span>Ethical Hacking</span><span class="muted">Jul 2020</span></li></ul></section>
+    <section id="c-education" aria-labelledby="c-education-h"><h2 id="c-education-h">Education</h2><section class="entry"><h3>Amal Jyothi College of Engineering-Autonomous</h3><p class="meta"><span>Bachelor of Technology - BTech (Honors) &amp; Minor in ML, Electronics and Communication Engineering</span><span>2019 – 2023</span></p></section><section class="entry"><h3>Placid Vidya Vihar Sr Sec School</h3><p class="meta"><span>Plus Two, PCMB</span><span>Jul 2017 – May 2019</span></p></section><section class="entry"><h3>Placid Vidya Vihar Sr Sec School</h3><p class="meta"><span>Class X</span><span>Jun 2016 – Jul 2017</span></p></section><section class="entry"><h3>Cisco Networking Academy</h3><p class="meta"><span>NDG Linux course, Linux</span><span>Feb 2023</span></p></section></section>
+    <section id="c-honors" aria-labelledby="c-honors-h"><h2 id="c-honors-h">Honors and awards</h2>
+    <ul class="stacked"><li><strong>Rank 1 (Batch Top), semester 5 university exam</strong><span class="muted">KTU, Dec 2021</span></li><li><strong>Rank 1 (Batch Top), semester 4 university exam</strong><span class="muted">KTU, Jul 2021</span></li><li><strong>Rank 3 (Batch Top), semester 3 university exam</strong><span class="muted">KTU, Dec 2020</span></li><li><strong>2nd Prize, ENYA PERIDENTZIA (Arduino competition)</strong><span class="muted">Saintgits College of Engineering, 28 Apr 2022</span></li><li><strong>S3 Managers Honors Award</strong></li></ul></section>
+    <footer class="classic__foot"><p class="muted small">Content from Jeril’s LinkedIn profile.</p></footer>
+  </div>
+    <!-- classic:end -->
+  </main>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
