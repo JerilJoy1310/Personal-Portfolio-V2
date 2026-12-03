@@ -180,11 +180,14 @@ export class Ambient {
     this.birdItem = { mesh: this.birdMesh };
     this.items.push(this.birdItem);
 
-    // Particles
-    this.maxParticles = lite ? 180 : 320;
+    // Particles: solid ones (sparks, flames, fireflies) and soft see-through puffs
+    // (dust, smoke, mist) that swell and fade.
+    this.maxParticles = lite ? 220 : 400;
     this.particles = [];
     this.particleMesh = renderer.mesh(box(1, 1, 1, [1, 1, 1]), this.maxParticles);
+    this.softMesh = renderer.mesh(sphere(1, 1, [1, 1, 1]).material(MAT.cloud), this.maxParticles);
     this.items.push({ mesh: this.particleMesh, shadow: false });
+    this.items.push({ mesh: this.softMesh, shadow: false, transparent: true });
     this.falls = f.falls;
     this.pond = f.pond;
   }
@@ -195,6 +198,7 @@ export class Ambient {
       const ang = this.rand() * TAU, r = 24 + this.rand() * 15;
       const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
       if (pond && Math.hypot(x - pond.x, z - pond.z) < pond.r + 2) continue;
+      if (this.world.ground(x, z) > 0 || (x > 18 && x < 40 && z > -15 && z < 10)) continue;
       a.tx = x; a.tz = z;
       return;
     }
@@ -204,13 +208,21 @@ export class Ambient {
     if (this.particles.length >= this.maxParticles) this.particles.shift();
     const r = this.rand;
     if (kind === 'dust') {
-      this.particles.push({ x, y, z, vx: (r() - 0.5) * 1.2, vy: 0.8 + r() * 1.2, vz: (r() - 0.5) * 1.2, life: 0, max: 0.6 + r() * 0.5, s: 0.22 + r() * 0.22, c: [0.8, 0.6, 0.47], g: -1.5 });
+      this.particles.push({ x, y, z, vx: (r() - 0.5) * 1.2, vy: 0.6 + r() * 1.1, vz: (r() - 0.5) * 1.2, life: 0, max: 0.8 + r() * 0.6, s: 0.3 + r() * 0.25, c: [0.78, 0.62, 0.48], g: -0.6, soft: true, a: 0.55 });
+    } else if (kind === 'puff') {
+      // a ring of dust thrown out when the rover lands
+      const a = r() * TAU, sp = 2.5 + r() * 3.5;
+      this.particles.push({ x, y, z, vx: Math.cos(a) * sp, vy: 0.4 + r() * 1.4, vz: Math.sin(a) * sp, life: 0, max: 1 + r() * 0.8, s: 0.45 + r() * 0.4, c: [0.8, 0.66, 0.52], g: -0.8, soft: true, a: 0.6, drag: 2.2 });
     } else if (kind === 'smoke') {
-      this.particles.push({ x: x + (r() - 0.5) * 1.2, y, z: z + (r() - 0.5) * 1.2, vx: (r() - 0.5) * 3, vy: -2 - r() * 3, vz: (r() - 0.5) * 3, life: 0, max: 0.9 + r() * 0.7, s: 0.5 + r() * 0.6, c: r() < 0.5 ? [1, 0.75, 0.3] : [0.95, 0.95, 0.95], g: 1.2, e: 0.6 });
+      const fire = r() < 0.45;
+      this.particles.push({ x: x + (r() - 0.5) * 1.2, y, z: z + (r() - 0.5) * 1.2, vx: (r() - 0.5) * 3, vy: -2 - r() * 3, vz: (r() - 0.5) * 3, life: 0, max: fire ? 0.5 + r() * 0.4 : 1.2 + r() * 0.9, s: fire ? 0.4 + r() * 0.4 : 0.7 + r() * 0.7, c: fire ? [1, 0.7, 0.28] : [0.93, 0.92, 0.9], g: fire ? 1.2 : 2.2, e: fire ? 0.9 : 0, soft: !fire, a: 0.7, drag: 0.8 });
+    } else if (kind === 'flame') {
+      // boost exhaust
+      this.particles.push({ x, y, z, vx: (r() - 0.5) * 0.6, vy: 0.3 + r() * 0.5, vz: (r() - 0.5) * 0.6, life: 0, max: 0.18 + r() * 0.14, s: 0.16 + r() * 0.1, c: r() < 0.5 ? [1, 0.62, 0.2] : [1, 0.85, 0.45], g: 0, e: 1 });
     } else if (kind === 'firefly') {
       this.particles.push({ x, y, z, vx: (r() - 0.5) * 0.6, vy: (r() - 0.5) * 0.3, vz: (r() - 0.5) * 0.6, life: 0, max: 3 + r() * 3, s: 0.11 + r() * 0.06, c: [0.86, 1, 0.45], g: 0, e: 1, drift: true, flicker: r() * TAU });
     } else if (kind === 'mist') {
-      this.particles.push({ x: x + (r() - 0.5) * 3, y, z: z + (r() - 0.5) * 3, vx: (r() - 0.5) * 1.5, vy: 0.6 + r(), vz: (r() - 0.5) * 1.5, life: 0, max: 1.6 + r(), s: 0.9 + r() * 1.1, c: [0.93, 0.96, 1], g: 0, e: 0.35 });
+      this.particles.push({ x: x + (r() - 0.5) * 3, y, z: z + (r() - 0.5) * 3, vx: (r() - 0.5) * 1.5, vy: 0.6 + r(), vz: (r() - 0.5) * 1.5, life: 0, max: 1.8 + r(), s: 1 + r() * 1.2, c: [0.94, 0.97, 1], g: 0, soft: true, a: 0.45 });
     }
   }
 
@@ -222,7 +234,7 @@ export class Ambient {
 
   honk(rover) {
     for (const a of this.agents) {
-      if (Math.hypot(a.x - rover.x, a.z - rover.z) < 18 && a.y <= 0.01) { a.vy = 5 + this.rand() * 2; a.scared = 1.2; }
+      if (Math.hypot(a.x - rover.x, a.z - rover.z) < 18 && a.vy === 0) { a.vy = 5 + this.rand() * 2; a.scared = 1.2; }
     }
   }
 
@@ -251,7 +263,7 @@ export class Ambient {
         tx = a.x + (dxr / (dr || 1)) * 6;
         tz = a.z + (dzr / (dr || 1)) * 6;
         speed = 5;
-        if (a.y <= 0.01 && a.scared <= 0) { a.vy = 4.5; a.scared = 1; }
+        if (a.vy === 0 && a.scared <= 0) { a.vy = 4.5; a.scared = 1; }
       }
       a.scared = Math.max(0, a.scared - dt);
       const dx = tx - a.x, dz = tz - a.z, d = Math.hypot(dx, dz);
@@ -270,9 +282,10 @@ export class Ambient {
       this.world.colliders.resolve(a, 0.55);
       const rr = Math.hypot(a.x, a.z);
       if (rr > this.world.boundary - 2) { a.x *= (this.world.boundary - 2) / rr; a.z *= (this.world.boundary - 2) / rr; }
+      const floor = this.world.ground(a.x, a.z);
       a.vy -= 18 * dt;
-      a.y = Math.max(0, a.y + a.vy * dt);
-      if (a.y === 0) a.vy = 0;
+      a.y = Math.max(floor, a.y + a.vy * dt);
+      if (a.y === floor) a.vy = 0;
       const hop = speed > 0 ? Math.abs(Math.sin(a.phase)) * 0.18 : 0;
       compose(m, a.x, a.y + hop, a.z, a.h, 0, Math.sin(a.phase) * 0.08);
       this.agentMesh.set(i, m);
@@ -404,7 +417,7 @@ export class Ambient {
     }
 
     // particles
-    let n = 0;
+    let n = 0, ns = 0;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life += dt;
@@ -416,14 +429,23 @@ export class Ambient {
       } else {
         p.vy += p.g * dt;
       }
+      if (p.drag) { const f = Math.exp(-p.drag * dt); p.vx *= f; p.vz *= f; }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       if (p.y < 0.05 && p.g <= 0 && p.y > -1) { p.y = 0.05; p.vy = 0; }
-      const k2 = 1 - p.life / p.max;
+      const k = p.life / p.max, k2 = 1 - k;
+      if (p.soft) {
+        // puffs swell as they thin out
+        const s = p.s * (0.55 + k * 1.1);
+        compose(m, p.x, p.y, p.z, p.life, 0, 0, s);
+        this.softMesh.set(ns++, m, p.c[0], p.c[1], p.c[2], p.a * Math.min(1, k * 8) * k2 * k2);
+        continue;
+      }
       let s = p.s * (0.3 + k2 * 0.9);
       if (p.flicker !== undefined) s = p.s * (0.6 + 0.4 * Math.sin(t * 6 + p.flicker)) * Math.min(1, k2 * 3);
       compose(m, p.x, p.y, p.z, p.life * 3, p.life * 2, 0, s);
       this.particleMesh.set(n++, m, p.c[0], p.c[1], p.c[2], p.e || 0);
     }
     this.particleMesh.upload(n);
+    this.softMesh.upload(ns);
   }
 }

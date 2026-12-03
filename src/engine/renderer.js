@@ -17,12 +17,14 @@ uniform mat4 u_viewProj;
 uniform mat4 u_lightViewProj;
 uniform mat4 u_model;
 uniform float u_time;
+uniform float u_alphaMode;
 out vec3 v_normal;
 out vec3 v_color;
 out vec3 v_world;
 out vec4 v_light;
 out float v_emissive;
 out float v_material;
+out float v_alpha;
 void main() {
   mat4 m = u_model * mat4(i_m0, i_m1, i_m2, i_m3);
   vec4 world = m * vec4(a_position, 1.0);
@@ -39,7 +41,9 @@ void main() {
   v_world = world.xyz;
   v_normal = mat3(m) * a_normal;
   v_color = a_color.rgb * i_tint.rgb;
-  v_emissive = max(a_color.a, i_tint.a);
+  // translucent items use the instance alpha for opacity instead of glow
+  v_emissive = u_alphaMode > 0.5 ? a_color.a : max(a_color.a, i_tint.a);
+  v_alpha = u_alphaMode > 0.5 ? i_tint.a : 1.0;
   v_material = a_material;
   v_light = u_lightViewProj * world;
   gl_Position = u_viewProj * world;
@@ -54,6 +58,7 @@ in vec3 v_world;
 in vec4 v_light;
 in float v_emissive;
 in float v_material;
+in float v_alpha;
 uniform vec3 u_lightDir;
 uniform vec3 u_sun;
 uniform vec3 u_sky;
@@ -68,6 +73,8 @@ uniform float u_time;
 uniform float u_night;
 uniform float u_exposure;
 uniform float u_saturation;
+uniform float u_alphaMode;
+uniform float u_bloomGain;
 uniform vec3 u_reflTop;
 uniform vec3 u_reflHorizon;
 uniform vec4 u_lights[12];
@@ -168,7 +175,9 @@ void main() {
   col = pow(aces(col * u_exposure), vec3(1.0 / 2.2));
   col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, u_saturation);
   float f = smoothstep(u_fog.x, u_fog.y, distance(v_world, u_camera));
-  outColor = vec4(mix(col, u_fogColor, f), 1.0);
+  // Opaque surfaces store how much they glow in alpha; the bloom pass reads it.
+  float bloomMask = clamp(e * u_bloomGain, 0.0, 1.0) * (1.0 - f);
+  outColor = vec4(mix(col, u_fogColor, f), u_alphaMode > 0.5 ? v_alpha : bloomMask);
 }`;
 
 const DEPTH_VS = `#version 300 es
@@ -186,6 +195,53 @@ void main() {
 const DEPTH_FS = `#version 300 es
 precision mediump float;
 void main() {}`;
+
+// ---- post-processing: bloom from glowing surfaces and bright sun glints ----
+const QUAD_VS = `#version 300 es
+layout(location=0) in vec2 a_pos;
+out vec2 v_uv;
+void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+
+const BRIGHT_FS = `#version 300 es
+precision mediump float;
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec2 u_texel;
+uniform float u_threshold;
+out vec4 o;
+vec4 tap(vec2 d) { return texture(u_tex, v_uv + u_texel * d); }
+void main() {
+  vec4 c = (tap(vec2(-0.5, -0.5)) + tap(vec2(0.5, -0.5)) + tap(vec2(-0.5, 0.5)) + tap(vec2(0.5, 0.5))) * 0.25;
+  float l = max(c.r, max(c.g, c.b));
+  o = vec4(c.rgb * c.a + c.rgb * smoothstep(u_threshold, 1.0, l) * 0.6, 1.0);
+}`;
+
+const BLUR_FS = `#version 300 es
+precision mediump float;
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec2 u_dir;
+out vec4 o;
+void main() {
+  vec3 s = texture(u_tex, v_uv).rgb * 0.227027;
+  s += (texture(u_tex, v_uv + u_dir * 1.3846).rgb + texture(u_tex, v_uv - u_dir * 1.3846).rgb) * 0.316216;
+  s += (texture(u_tex, v_uv + u_dir * 3.2308).rgb + texture(u_tex, v_uv - u_dir * 3.2308).rgb) * 0.070270;
+  o = vec4(s, 1.0);
+}`;
+
+const COMPOSITE_FS = `#version 300 es
+precision mediump float;
+in vec2 v_uv;
+uniform sampler2D u_scene;
+uniform sampler2D u_near;
+uniform sampler2D u_far;
+uniform float u_strength;
+out vec4 o;
+void main() {
+  vec3 c = texture(u_scene, v_uv).rgb;
+  vec3 b = (texture(u_near, v_uv).rgb * 0.7 + texture(u_far, v_uv).rgb) * u_strength;
+  o = vec4(1.0 - (1.0 - c) * (1.0 - min(b, vec3(1.0))), 1.0);
+}`;
 
 function compile(gl, type, src) {
   const s = gl.createShader(type);
@@ -258,8 +314,9 @@ export class Mesh {
 }
 
 export class Renderer {
-  constructor(canvas, { shadowSize = 2048, maxDpr = 2 } = {}) {
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  constructor(canvas, { shadowSize = 2048, maxDpr = 2, post = false } = {}) {
+    // With post-processing on, anti-aliasing happens in our own multisampled target.
+    const gl = canvas.getContext('webgl2', { antialias: !post, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('WebGL2 is not available');
     this.gl = gl;
     this.canvas = canvas;
@@ -267,9 +324,30 @@ export class Renderer {
     this.main = program(gl, MAIN_VS, MAIN_FS, [
       'u_viewProj', 'u_lightViewProj', 'u_model', 'u_lightDir', 'u_sun', 'u_sky', 'u_ground',
       'u_fogColor', 'u_fog', 'u_camera', 'u_shadowMap', 'u_texel', 'u_shadows',
-      'u_time', 'u_night', 'u_exposure', 'u_saturation', 'u_reflTop', 'u_reflHorizon', 'u_lights', 'u_lightColor', 'u_headPos', 'u_headDir',
+      'u_time', 'u_night', 'u_exposure', 'u_saturation', 'u_alphaMode', 'u_bloomGain', 'u_reflTop', 'u_reflHorizon', 'u_lights', 'u_lightColor', 'u_headPos', 'u_headDir',
     ]);
     this.depth = program(gl, DEPTH_VS, DEPTH_FS, ['u_lightViewProj', 'u_model']);
+    this.post = false;
+    this.bloomOn = true; // can be switched off on slow machines; anti-aliasing stays
+    if (post) {
+      try {
+        this.bright = program(gl, QUAD_VS, BRIGHT_FS, ['u_tex', 'u_texel', 'u_threshold']);
+        this.blur = program(gl, QUAD_VS, BLUR_FS, ['u_tex', 'u_dir']);
+        this.composite = program(gl, QUAD_VS, COMPOSITE_FS, ['u_scene', 'u_near', 'u_far', 'u_strength']);
+        this.quad = gl.createVertexArray();
+        gl.bindVertexArray(this.quad);
+        const qb = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, qb);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        gl.bindVertexArray(null);
+        this.samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0);
+        this.post = true;
+      } catch (e) {
+        console.warn('Bloom unavailable:', e);
+      }
+    }
 
     // Constant instance attributes for meshes drawn without instancing.
     gl.vertexAttrib4f(3, 1, 0, 0, 0);
@@ -311,6 +389,110 @@ export class Renderer {
     }
   }
 
+  #texture(w, h) {
+    const gl = this.gl;
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return { tex: t, fbo, w, h };
+  }
+
+  // (Re)build the off-screen targets for the current canvas size.
+  #targets(w, h) {
+    if (this.rt && this.rt.w === w && this.rt.h === h) return true;
+    const gl = this.gl;
+    if (this.rt) {
+      for (const k of ['scene', 'halfA', 'halfB', 'quarterA', 'quarterB']) { gl.deleteTexture(this.rt[k].tex); gl.deleteFramebuffer(this.rt[k].fbo); }
+      gl.deleteRenderbuffer(this.rt.color);
+      gl.deleteRenderbuffer(this.rt.depth);
+      gl.deleteFramebuffer(this.rt.fbo);
+    }
+    const rt = { w, h };
+    rt.fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+    rt.color = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rt.color);
+    if (this.samples > 0) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, this.samples, gl.RGBA8, w, h);
+    else gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rt.color);
+    rt.depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rt.depth);
+    if (this.samples > 0) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, this.samples, gl.DEPTH_COMPONENT24, w, h);
+    else gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rt.depth);
+    let ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1), qw = Math.max(1, w >> 2), qh = Math.max(1, h >> 2);
+    rt.scene = this.#texture(w, h);
+    rt.halfA = this.#texture(hw, hh);
+    rt.halfB = this.#texture(hw, hh);
+    rt.quarterA = this.#texture(qw, qh);
+    rt.quarterB = this.#texture(qw, qh);
+    for (const k of ['scene', 'halfA', 'halfB', 'quarterA', 'quarterB']) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rt[k].fbo);
+      ok = ok && gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.rt = rt;
+    if (!ok) { console.warn('Bloom targets incomplete; drawing without bloom'); this.post = false; }
+    return ok;
+  }
+
+  #pass(prog, src, dst, setup) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.fbo : null);
+    gl.viewport(0, 0, dst ? dst.w : this.canvas.width, dst ? dst.h : this.canvas.height);
+    gl.useProgram(prog.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, src.tex);
+    gl.uniform1i(prog.loc.u_tex ?? prog.loc.u_scene, 0);
+    setup?.(prog.loc);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  #bloom(strength) {
+    const gl = this.gl, rt = this.rt;
+    // resolve the multisampled frame into a texture
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.scene.fbo);
+    gl.blitFramebuffer(0, 0, rt.w, rt.h, 0, 0, rt.w, rt.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(this.quad);
+    const { halfA, halfB, quarterA, quarterB } = rt;
+    if (this.bloomOn) {
+      this.#pass(this.bright, rt.scene, halfA, (l) => { gl.uniform2f(l.u_texel, 1 / rt.w, 1 / rt.h); gl.uniform1f(l.u_threshold, 0.9); });
+      const blur = (src, dst, dx, dy) => this.#pass(this.blur, src, dst, (l) => gl.uniform2f(l.u_dir, dx / src.w, dy / src.h));
+      blur(halfA, halfB, 1, 0);
+      blur(halfB, halfA, 0, 1);
+      blur(halfA, quarterB, 1.5, 0);
+      blur(quarterB, quarterA, 0, 1.5);
+      blur(quarterA, quarterB, 2.5, 0);
+      blur(quarterB, quarterA, 0, 2.5);
+    } else {
+      strength = 0;
+    }
+    this.#pass(this.composite, rt.scene, null, (l) => {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, halfA.tex);
+      gl.uniform1i(l.u_near, 1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, quarterA.tex);
+      gl.uniform1i(l.u_far, 2);
+      gl.uniform1f(l.u_strength, strength);
+    });
+    gl.activeTexture(gl.TEXTURE0);
+    gl.enable(gl.DEPTH_TEST);
+    gl.bindVertexArray(null);
+  }
+
   mesh(geo, maxInstances = 0) {
     return new Mesh(this.gl, geo, maxInstances);
   }
@@ -339,7 +521,8 @@ export class Renderer {
 
   render(frame) {
     const gl = this.gl;
-    const items = frame.items.filter((i) => i.visible !== false);
+    const items = frame.items.filter((i) => i.visible !== false && !i.transparent);
+    const clear = frame.items.filter((i) => i.visible !== false && i.transparent);
 
     if (this.shadows) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
@@ -354,9 +537,11 @@ export class Renderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
+    const post = this.post && this.#targets(this.canvas.width, this.canvas.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, post ? this.rt.fbo : null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const fc = frame.fogColor;
-    gl.clearColor(fc[0], fc[1], fc[2], 1);
+    gl.clearColor(fc[0], fc[1], fc[2], 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const { p, loc } = this.main;
     gl.useProgram(p);
@@ -375,6 +560,8 @@ export class Renderer {
     gl.uniform1f(loc.u_night, frame.night);
     gl.uniform1f(loc.u_exposure, frame.exposure);
     gl.uniform1f(loc.u_saturation, frame.saturation ?? 1);
+    gl.uniform1f(loc.u_bloomGain, frame.bloomGain ?? 0.5);
+    gl.uniform1f(loc.u_alphaMode, 0);
     gl.uniform3fv(loc.u_reflTop, frame.reflTop);
     gl.uniform3fv(loc.u_reflHorizon, frame.reflHorizon);
     gl.uniform4fv(loc.u_lights, frame.lights);
@@ -385,6 +572,17 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D, this.shadows ? this.shadowTex : null);
     gl.uniform1i(loc.u_shadowMap, 0);
     for (const item of items) this.#draw(item, loc);
+    if (clear.length) {
+      // Dust, smoke and tyre marks: blended over the scene, glow mask untouched.
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      gl.depthMask(false);
+      gl.uniform1f(loc.u_alphaMode, 1);
+      for (const item of clear) this.#draw(item, loc);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     gl.bindVertexArray(null);
+    if (post) this.#bloom(frame.bloom ?? 0.6);
   }
 }

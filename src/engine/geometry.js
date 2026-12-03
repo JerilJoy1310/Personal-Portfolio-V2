@@ -99,6 +99,57 @@ export function box(w, h, d, col, o = {}) {
   return g;
 }
 
+// Box with chamfered edges: edges catch the light like a real toy or a real car body.
+export function rbox(w, h, d, e, col, o = {}) {
+  const g = new Geo();
+  const x0 = o.x || 0, y0 = o.y || 0, z0 = o.z || 0;
+  const a = w / 2, b = h / 2, c = d / 2;
+  e = Math.min(e, a * 0.9, b * 0.9, c * 0.9);
+  const P = (x, y, z) => [x0 + x, y0 + y, z0 + z];
+  const hint = [x0, y0, z0];
+  const top = o.top || col;
+  for (const s of [1, -1]) {
+    g.quad(P(s * a, -b + e, -c + e), P(s * a, b - e, -c + e), P(s * a, b - e, c - e), P(s * a, -b + e, c - e), col, hint);
+    g.quad(P(-a + e, s * b, -c + e), P(a - e, s * b, -c + e), P(a - e, s * b, c - e), P(-a + e, s * b, c - e), s > 0 ? top : col, hint);
+    g.quad(P(-a + e, -b + e, s * c), P(a - e, -b + e, s * c), P(a - e, b - e, s * c), P(-a + e, b - e, s * c), o.front && s > 0 ? o.front : col, hint);
+  }
+  for (const sx of [1, -1]) for (const sy of [1, -1]) {
+    g.quad(P(sx * a, sy * (b - e), -c + e), P(sx * (a - e), sy * b, -c + e), P(sx * (a - e), sy * b, c - e), P(sx * a, sy * (b - e), c - e), sy > 0 ? top : col, hint);
+  }
+  for (const sx of [1, -1]) for (const sz of [1, -1]) {
+    g.quad(P(sx * a, -b + e, sz * (c - e)), P(sx * (a - e), -b + e, sz * c), P(sx * (a - e), b - e, sz * c), P(sx * a, b - e, sz * (c - e)), col, hint);
+  }
+  for (const sy of [1, -1]) for (const sz of [1, -1]) {
+    g.quad(P(-a + e, sy * b, sz * (c - e)), P(-a + e, sy * (b - e), sz * c), P(a - e, sy * (b - e), sz * c), P(a - e, sy * b, sz * (c - e)), sy > 0 ? top : col, hint);
+  }
+  for (const sx of [1, -1]) for (const sy of [1, -1]) for (const sz of [1, -1]) {
+    g.tri(P(sx * a, sy * (b - e), sz * (c - e)), P(sx * (a - e), sy * b, sz * (c - e)), P(sx * (a - e), sy * (b - e), sz * c), sy > 0 ? top : col, hint);
+  }
+  return g;
+}
+
+// Solid of revolution from a profile of [radius, height] pairs (pins, cones, bottles).
+export function lathe(profile, seg, colFn, o = {}) {
+  const g = new Geo();
+  const x0 = o.x || 0, y0 = o.y || 0, z0 = o.z || 0;
+  const p = (r, h, a) => [x0 + Math.cos(a) * r, y0 + h, z0 + Math.sin(a) * r];
+  for (let k = 0; k < profile.length - 1; k++) {
+    const [r0, h0] = profile[k], [r1, h1] = profile[k + 1];
+    const col = typeof colFn === 'function' ? colFn(k, (h0 + h1) / 2) : colFn;
+    // The profile runs bottom to top, so (dh, -dr) points out of the solid.
+    const dr = r1 - r0, dh = h1 - h0, l = Math.hypot(dr, dh) || 1;
+    const nr = dh / l, nh = -dr / l, rm = (r0 + r1) / 2, hm = (h0 + h1) / 2;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2, am = (a0 + a1) / 2;
+      const hint = p(rm - nr * 0.05, hm - nh * 0.05, am);
+      if (r0 < 1e-4) g.tri(p(0, h0, 0), p(r1, h1, a1), p(r1, h1, a0), col, hint);
+      else if (r1 < 1e-4) g.tri(p(r0, h0, a0), p(r0, h0, a1), p(0, h1, 0), col, hint);
+      else g.quad(p(r0, h0, a0), p(r0, h0, a1), p(r1, h1, a1), p(r1, h1, a0), col, hint);
+    }
+  }
+  return g;
+}
+
 // Box standing on y = 0 (handy for buildings).
 export function block(w, h, d, col, o = {}) {
   return box(w, h, d, col, { ...o, y: (o.y || 0) + h / 2 });

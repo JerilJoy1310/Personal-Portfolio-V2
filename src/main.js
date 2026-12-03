@@ -4,11 +4,14 @@ import { mat4, multiply, perspective, lookAt, ortho, damp, lerp, clamp, easeInOu
 import { buildWorld } from './world/build.js';
 import { Rover } from './world/rover.js';
 import { Tokens } from './world/tokens.js';
+import { Props } from './world/props.js';
+import { Tracks } from './world/tracks.js';
 import { Ambient } from './world/ambient.js';
 import { PALETTE } from './world/palette.js';
 import { Input } from './ui/input.js';
 import { Hud } from './ui/hud.js';
 import { Autopilot } from './ui/autopilot.js';
+import { Sound } from './ui/sound.js';
 
 const FOV = (40 * Math.PI) / 180;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -46,8 +49,10 @@ function boot() {
   const canvas = document.getElementById('scene');
 
   let renderer;
+  // Bloom costs a few extra passes, so phones skip it (?bloom / ?nobloom override).
+  const bloom = /[?&]bloom\b/.test(location.search) || (!touch && !/[?&]nobloom\b/.test(location.search));
   try {
-    renderer = new Renderer(canvas, { shadowSize: touch ? 1024 : 2048, maxDpr: touch ? 1.5 : 2 });
+    renderer = new Renderer(canvas, { shadowSize: touch ? 1024 : 2048, maxDpr: touch ? 1.5 : bloom ? 1.75 : 2, post: bloom });
   } catch (err) {
     console.warn('3D unavailable:', err);
     hud.fallback();
@@ -56,20 +61,68 @@ function boot() {
 
   const world = buildWorld(content);
   const staticMesh = renderer.mesh(world.geo);
-  const rover = new Rover(renderer, world.spawn);
+  const rover = new Rover(renderer, world.spawn, world.ground);
   const [first, ...rest] = content.name.split(' ');
   const tokens = new Tokens(renderer, [
     // kasavu colours: the first name in gold, the rest in white, on laterite stone
     { text: first, cell: 1.0, size: 0.9, z: -2, colors: [PALETTE.marigold, '#e8b450', '#d39a2e'] },
     { text: rest.join(' '), cell: 0.55, size: 0.48, z: 5, colors: [PALETTE.kasavu, '#efe7d6', '#fbf7ee'] },
   ]);
+  const props = new Props(renderer, world.features.playground, world.ground);
+  const tracks = new Tracks(renderer, (x, z) => props.surface(x, z));
   const ambient = new Ambient(renderer, world, { lite: touch });
+  const sound = new Sound();
   const autopilot = new Autopilot(world);
   const input = new Input({ stick: document.getElementById('stick'), knob: document.querySelector('.stick__knob'), boost: document.getElementById('boost') });
-  hud.buildLabels(world.zones);
+  const play = world.features.playground;
+  hud.buildLabels(world.zones, [
+    { id: 'play-ramp', title: 'Jump ramp', label: [play.ramps[0].sx + 4, 3.6, play.ramps[0].sz], minor: true },
+    { id: 'play-cones', title: 'Cone slalom', label: [29, 2, -10], minor: true },
+    { id: 'play-bowling', title: 'Bowling lane', label: [-30, 2.4, -2.4], minor: true },
+  ]);
   hud.el.labels.hidden = true;
 
-  const items = [{ mesh: staticMesh }, ...rover.items(), { mesh: tokens.mesh }, ...ambient.items];
+  const items = [{ mesh: staticMesh }, tracks.item, ...rover.items(), { mesh: tokens.mesh }, ...props.drawables, ...ambient.items];
+
+  // ---- feel: landings shake the camera, things clatter, sound follows ----
+  let shake = 0, lastAirToast = -10;
+  rover.onLand = (impact, airTime) => {
+    shake = Math.max(shake, Math.min(0.75, impact * 0.075));
+    sound.land(impact);
+    tracks.stamp(0.25);
+    const n = Math.min(18, Math.round(impact * 2));
+    for (let i = 0; i < n; i++) ambient.emit(rover.x + (Math.random() - 0.5) * 2, 0.2 + rover.y, rover.z + (Math.random() - 0.5) * 2.4, 'puff');
+    if (airTime > 0.85 && t - lastAirToast > 5) {
+      lastAirToast = t;
+      hud.toast(`Airborne for ${airTime.toFixed(1)} seconds`, 2200);
+    }
+  };
+  rover.onBump = (s) => { shake = Math.max(shake, Math.min(0.4, s * 0.04)); sound.hit('thud', s); };
+  props.onHit = (kind, s) => sound.hit(kind, s);
+  tokens.onHit = (kind, s) => sound.hit(kind, s);
+  props.onScore = (n) => {
+    if (n === 10) { hud.toast('Strike! All ten pins down', 3200); sound.chime(3); }
+    else if (n >= 7) { hud.toast(`${n} pins down. Nice roll!`, 2800); sound.chime(2); }
+    else if (n > 0) hud.toast(n === 1 ? 'One pin down' : `${n} pins down`, 2400);
+    else hud.toast('Gutter ball! Try again', 2400);
+  };
+  // First visit to the playground: a hint, once each.
+  const hints = [
+    { x: play.ramps[0].sx - 6, z: play.ramps[0].sz, r: 9, text: touch ? 'Hold Boost up the ramp for big air' : 'Hold Shift up the ramp for big air' },
+    { x: play.ball.x + 3, z: play.ball.z, r: 8, text: 'Push the big ball down the lane' },
+    { x: 29, z: -10, r: 9, text: 'Weave through the cones, or don’t' },
+  ];
+  const soundBtn = document.getElementById('sound');
+  const showSound = () => {
+    soundBtn.setAttribute('aria-pressed', String(sound.enabled));
+    soundBtn.textContent = sound.enabled ? 'Sound on' : 'Sound off';
+  };
+  showSound();
+  soundBtn.addEventListener('click', () => { sound.toggle(); showSound(); });
+  // Browsers only start audio after a gesture: any click or key press unlocks it.
+  const unlock = () => sound.unlock();
+  window.addEventListener('pointerdown', unlock);
+  window.addEventListener('keydown', unlock);
 
   // ---- time of day: follows the visitor's clock, toggle any time ----
   const hour = new Date().getHours();
@@ -131,7 +184,8 @@ function boot() {
       if (cssW > 720) tx += dist * tanH * aspect * Math.min(0.5, 470 / cssW);
       else tz += dist * tanH * 0.62;
     }
-    return { x: tx, y: dist * 0.74, z: tz + dist * 0.67, tx, ty: 0.6, tz };
+    const lift = rover.y * 0.7;
+    return { x: tx, y: dist * 0.74 + lift, z: tz + dist * 0.67, tx, ty: 0.6 + lift, tz };
   }
 
   function beginPlay(withTour) {
@@ -159,7 +213,7 @@ function boot() {
 
   hud.ready(() => beginPlay(false), () => beginPlay(true));
   hud.el.autopilot.addEventListener('click', () => (autopilot.active ? stopTour('Tour stopped. You are driving.') : startTour()));
-  hud.onClassic = (open) => { paused = open; if (!open) { last = performance.now(); requestAnimationFrame(frame); } };
+  hud.onClassic = (open) => { paused = open; sound.pause(open); if (!open) { last = performance.now(); requestAnimationFrame(frame); } };
 
   input.on('drive', () => {
     if (state === 'intro') beginPlay(false);
@@ -171,30 +225,14 @@ function boot() {
     rover.reset();
     hud.toast('Back at the start');
   });
-  input.on('h', () => { if (state !== 'intro') { ambient.honk(rover); honk(); } });
+  input.on('h', () => { if (state !== 'intro') { ambient.honk(rover); sound.unlock(); sound.horn(); } });
   input.on('n', () => setNight(nightTarget === 0, true));
+  input.on('m', () => { sound.toggle(); showSound(); hud.toast(sound.enabled ? 'Sound on' : 'Sound off', 1400); });
   input.on('escape', () => {
     if (hud.classicOpen) hud.closeClassic();
     else if (!hud.el.helpPop.hidden) hud.toggleHelp(false);
     else if (hud.zone) hud.closeZone(true);
   });
-
-  let audio = null;
-  function honk() {
-    try {
-      audio = audio || new AudioContext();
-      const now = audio.currentTime;
-      const o = audio.createOscillator(), g = audio.createGain();
-      o.type = 'square';
-      o.frequency.setValueAtTime(520, now);
-      o.frequency.setValueAtTime(415, now + 0.13);
-      g.gain.setValueAtTime(0.05, now);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
-      o.connect(g).connect(audio.destination);
-      o.start(now);
-      o.stop(now + 0.36);
-    } catch { /* audio is optional */ }
-  }
 
   function updateZones() {
     let best = null, bd = Infinity;
@@ -211,7 +249,7 @@ function boot() {
       activeZone = best;
       if (best) {
         if (hud.dismissed !== best.id) hud.openZone(best);
-        if (best.kind === 'projects' && ambient.launch()) hud.toast('Launch!');
+        if (best.kind === 'projects' && ambient.launch()) { hud.toast('Launch!'); sound.rocket(); }
       } else {
         hud.dismissed = null;
         hud.closeZone();
@@ -220,21 +258,53 @@ function boot() {
   }
 
   function emitDust(ctl) {
+    if (rover.air) return;
+    const [rl, rr] = rover.rearContacts();
+    const y = rover.y + 0.15;
     const busy = (Math.abs(ctl.throttle) > 0.4 && Math.abs(rover.speed) < 8 && Math.abs(rover.speed) > 0.4) || rover.slip > 2.4 || (ctl.boost && rover.speed > 8);
-    if (!busy || Math.random() > 0.55) return;
-    const ch = Math.cos(rover.h), sh = Math.sin(rover.h);
-    for (const lx of [0.86, -0.86]) {
-      const lz = -0.95;
-      ambient.emit(rover.x + ch * lx + sh * lz, 0.15, rover.z - sh * lx + ch * lz, 'dust');
+    if (busy && Math.random() < 0.6) for (const [x, z] of [rl, rr]) ambient.emit(x, y, z, 'dust');
+    if (rover.boosting && Math.random() < 0.8) {
+      // a flicker of flame from the exhaust
+      const fx = Math.sin(rover.h), fz = Math.cos(rover.h);
+      ambient.emit(rover.x - fx * 1.45 + Math.cos(rover.h) * 0.45, rover.y + 0.45, rover.z - fz * 1.45 - Math.sin(rover.h) * 0.45, 'flame');
     }
+  }
+
+  function updateHints() {
+    for (const h of hints) {
+      if (!h.done && Math.hypot(rover.x - h.x, rover.z - h.z) < h.r) {
+        h.done = true;
+        if (!autopilot.active) hud.toast(h.text, 3200);
+      }
+    }
+  }
+
+  // Slow machine? Step down: first a lower resolution, then no bloom.
+  const adapt = { on: bloom && !/[?&]bloom\b/.test(location.search), frames: 0, time: 0, stage: 0 };
+  function adaptQuality(raw) {
+    if (!adapt.on || adapt.stage >= 2 || state !== 'play' || raw > 0.25) return;
+    adapt.frames++;
+    adapt.time += raw;
+    if (adapt.frames < 120) return;
+    if (adapt.time / adapt.frames > 1 / 40) {
+      if (adapt.stage === 0) renderer.maxDpr = Math.min(renderer.maxDpr, 1.25);
+      else renderer.bloomOn = false;
+      adapt.stage++;
+    } else {
+      adapt.stage = 2;
+    }
+    adapt.frames = 0;
+    adapt.time = 0;
   }
 
   function frame(now) {
     if (paused) return;
     // Real time even on slow devices: long frames get more physics substeps.
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const raw = (now - last) / 1000;
+    const dt = Math.min(0.1, raw);
     last = now;
     t += dt;
+    adaptQuality(raw);
 
     let ctl = { throttle: 0, steer: 0, boost: false, brake: false };
     if (state !== 'intro') ctl = (autopilot.active && autopilot.controls(rover, dt)) || (autopilot.active ? ctl : input.controls(rover.h));
@@ -247,12 +317,18 @@ function boot() {
     for (let i = 0; i < steps; i++) {
       rover.step(dt / steps, ctl, world.colliders, world.boundary);
       tokens.step(dt / steps, rover, world.colliders, world.boundary);
+      props.step(dt / steps, rover, world.colliders, world.boundary);
     }
     rover.update();
     tokens.update();
+    props.update();
+    const skid = rover.slip > 2.6 ? (rover.slip - 2.6) / 4 : rover.braking && rover.speed > 6 ? 0.5 : rover.boosting && rover.speed < 9 ? 0.4 : 0;
+    tracks.step(dt, rover.rearContacts(), skid, rover.air);
+    tracks.update(dt);
     night = damp(night, nightTarget, 1.6, dt);
     ambient.update(dt, t, rover, { night, focus: [cam.tx, cam.tz] });
-    if (state !== 'intro') { emitDust(ctl); updateZones(); }
+    sound.update(dt, rover, ctl, night);
+    if (state !== 'intro') { emitDust(ctl); updateZones(); updateHints(); }
 
     // camera
     const { width, height } = renderer.resize();
@@ -272,7 +348,10 @@ function boot() {
       }
     }
     perspective(proj, FOV, aspect, 0.5, 520);
-    lookAt(view, cam.x, cam.y, cam.z, cam.tx, cam.ty, cam.tz);
+    // landing shake: a quick, smooth wobble that dies away
+    shake *= Math.exp(-7 * dt);
+    const sx = reduceMotion ? 0 : shake * Math.sin(t * 47), sy = reduceMotion ? 0 : shake * Math.sin(t * 61 + 1.3) * 0.8;
+    lookAt(view, cam.x + sx, cam.y + sy, cam.z, cam.tx + sx * 0.6, cam.ty + sy * 0.6, cam.tz);
     multiply(viewProj, proj, view);
 
     // sun shadow follows the camera target, snapped to texels to avoid shimmer
@@ -299,7 +378,8 @@ function boot() {
       sun: env.sun, sky: env.sky, ground: env.ground, fogColor: env.fog, fog: FOG,
       time: t, night, exposure: env.exposure, saturation: env.saturation, reflTop: env.reflTop, reflHorizon: env.reflHorizon,
       lights, lightColor: env.lightColor,
-      headPos: [rover.x + fx * 1.35, 0.75, rover.z + fz * 1.35], headDir: [fx * 0.96, -0.27, fz * 0.96],
+      headPos: [rover.x + fx * 1.35, rover.y + 0.75, rover.z + fz * 1.35], headDir: [fx * 0.96, -0.27, fz * 0.96],
+      bloom: lerp(0.5, 0.95, night), bloomGain: lerp(0.28, 1, night),
     });
 
     if (state !== 'intro') {
@@ -312,7 +392,7 @@ function boot() {
 
   if (/[?&]debug\b/.test(location.search)) {
     window.__island = {
-      world, rover, tokens, autopilot, hud, items, cam,
+      world, renderer, rover, tokens, props, tracks, sound, ambient, autopilot, hud, items, cam,
       get state() { return state; },
       start: () => beginPlay(false),
       tour: () => beginPlay(true),

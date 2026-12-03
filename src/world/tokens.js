@@ -1,5 +1,5 @@
 // The name, spelled in blocks ("tokens") that the rover can knock around.
-import { box, MAT } from '../engine/geometry.js';
+import { rbox, MAT } from '../engine/geometry.js';
 import { compose, mat4, rng, hex } from '../engine/math.js';
 import { layoutText } from './font.js';
 
@@ -25,7 +25,9 @@ export class Tokens {
         });
       }
     }
-    this.mesh = renderer.mesh(box(1, 1, 1, [1, 1, 1, 0, MAT.paint]), this.items.length);
+    // chamfered like real wooden toy blocks, so the edges catch the light
+    this.mesh = renderer.mesh(rbox(1, 1, 1, 0.12, [1, 1, 1, 0, MAT.paint]), this.items.length);
+    this.onHit = null;
     this.m = mat4();
     this.hash = new Map();
     this.update();
@@ -56,8 +58,9 @@ export class Tokens {
 
     // Rover pushes blocks
     const rr = rover.r;
+    const ry = rover.y || 0;
     for (const t of items) {
-      if (t.y > 1.6 + t.s / 2) continue;
+      if (t.y > ry + 1.6 + t.s / 2 || ry > t.y + t.s / 2) continue;
       const dx = t.x - rover.x, dz = t.z - rover.z;
       const min = rr + t.r;
       const d2 = dx * dx + dz * dz;
@@ -77,6 +80,7 @@ export class Tokens {
         t.txV += (this.rand() - 0.5) * rel * 1.6;
         t.tzV += (this.rand() - 0.5) * rel * 1.6;
         rover.absorb(Math.min(0.04, 0.012 * t.m));
+        if (rel > 1.5) this.onHit?.('block', rel);
       }
       this.#wake(t);
     }
@@ -93,6 +97,7 @@ export class Tokens {
       if (t.y <= half) {
         t.y = half;
         if (t.vy < -3) {
+          if (t.vy < -6) this.onHit?.('block', -t.vy * 0.6);
           t.vy = -t.vy * 0.3;
           t.txV += (this.rand() - 0.5) * 6;
           t.tzV += (this.rand() - 0.5) * 6;

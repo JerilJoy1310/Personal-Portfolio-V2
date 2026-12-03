@@ -185,6 +185,15 @@ kbd {
   background: var(--ink);
 }
 .label.is-active { background: var(--gold); }
+.label--minor {
+  font-size: 12px;
+  padding: 5px 10px;
+  background: var(--ink);
+  color: var(--chalk);
+  border-color: var(--chalk);
+  box-shadow: none;
+}
+.label--minor::after { background: var(--chalk); height: 9px; }
 
 /* Info panel: a side sheet on desktop, a bottom sheet on phones */
 .panel {

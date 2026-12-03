@@ -46,10 +46,11 @@ export class Hud {
     if (touch) this.el.touch.hidden = false;
   }
 
-  buildLabels(zones) {
-    for (const z of zones) {
+  // Zones get a label each; extras (the playground) get smaller, quieter ones.
+  buildLabels(zones, extras = []) {
+    for (const z of [...zones, ...extras]) {
       const el = document.createElement('div');
-      el.className = 'label';
+      el.className = z.minor ? 'label label--minor' : 'label';
       el.textContent = z.title.length > 26 ? `${z.title.slice(0, 24)}…` : z.title;
       this.el.labels.appendChild(el);
       this.labels.push({ zone: z, el, shown: false });

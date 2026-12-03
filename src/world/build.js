@@ -13,6 +13,8 @@ const APPROACH_D = 51;
 const AVENUE_Z = -46;
 const BUILDING_Z = -57;
 const PLAZA = { x: 0, z: 1, r: 20 };
+// The jump ramp's runway: kept clear of lamps, trees and rocks.
+const RUNWAY = [16, -0.5, 84, 8.5];
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const polar = (deg, r) => [Math.cos(rad(deg)) * r, Math.sin(rad(deg)) * r];
@@ -114,8 +116,10 @@ function tuft(rand) {
 
 function lamp(g, col, x, z, f) {
   g.add(cylinder(0.09, 0.12, 3.8, 6, C('slateDark'), { x, z }));
-  g.add(box(0.5, 0.22, 0.5, C('slateDark'), { x, y: 3.9, z }));
-  g.add(box(0.36, 0.12, 0.36, withMat(hex('#ffe3a8'), MAT.lamp), { x, y: 3.76, z }));
+  // a lantern: the glass shows from above, so it reads (and blooms) at night
+  g.add(box(0.44, 0.26, 0.44, withMat(hex('#ffe3a8'), MAT.lamp), { x, y: 3.9, z }));
+  g.add(box(0.3, 0.08, 0.3, C('slateDark'), { x, y: 4.07, z }));
+  g.add(box(0.5, 0.05, 0.5, C('slateDark'), { x, y: 3.76, z }));
   col.circle(x, z, 0.3);
   f.lamps.push([x, 3.5, z]);
 }
@@ -355,6 +359,50 @@ function signalTower(g, col, cx, cz, f) {
   return 19;
 }
 
+// A wedge ramp: up-slope with hazard stripes, a short back slope.
+function buildRamp(g, r) {
+  const fx = Math.sin(r.heading), fz = Math.cos(r.heading);
+  const lx = Math.cos(r.heading), lz = -Math.sin(r.heading);
+  const P = (u, v, y) => [r.sx + fx * u + lx * v, y, r.sz + fz * u + lz * v];
+  const under = P(r.len * 0.6, 0, -1);
+  const hw = r.w / 2, N = 8;
+  for (let i = 0; i < N; i++) {
+    const u0 = (r.len * i) / N, u1 = (r.len * (i + 1)) / N;
+    const col = i % 2 ? C('ink') : C('marigold');
+    g.quad(P(u0, -hw, (r.h * u0) / r.len), P(u0, hw, (r.h * u0) / r.len), P(u1, hw, (r.h * u1) / r.len), P(u1, -hw, (r.h * u1) / r.len), col, under);
+  }
+  g.quad(P(r.len, -hw, r.h), P(r.len, hw, r.h), P(r.len + r.back, hw, 0), P(r.len + r.back, -hw, 0), C('laterite'), under);
+  const inside = P(r.len * 0.75, 0, r.h * 0.3);
+  for (const v of [-hw, hw]) g.tri(P(0, v, 0), P(r.len, v, r.h), P(r.len + r.back, v, 0), C('lateriteDark'), inside);
+}
+
+// Ground height for the rover (ramps rise out of the flat island).
+export function groundHeight(ramps, x, z) {
+  let h = 0;
+  for (const r of ramps) {
+    const dx = x - r.sx, dz = z - r.sz;
+    const u = dx * Math.sin(r.heading) + dz * Math.cos(r.heading);
+    const v = dx * Math.cos(r.heading) - dz * Math.sin(r.heading);
+    if (Math.abs(v) > r.w / 2 || u < 0 || u > r.len + r.back) continue;
+    h = Math.max(h, u <= r.len ? (r.h * u) / r.len : r.h * (1 - (u - r.len) / r.back));
+  }
+  return h;
+}
+
+function bowlingLane(g, col) {
+  const x0 = -21.5, x1 = -40.6, cz = 0, len = x0 - x1;
+  const wood = [hex('#c9955b'), hex('#bb8650'), hex('#d1a066')];
+  for (let i = 0; i < 6; i++) {
+    g.add(block(len, 0.06, 0.5, withMat(wood[i % 3], MAT.paint), { x: (x0 + x1) / 2, z: cz - 1.25 + i * 0.5 }));
+  }
+  g.add(block(len, 0.04, 0.45, C('slateDark'), { x: (x0 + x1) / 2, z: cz - 1.75 }));
+  g.add(block(len, 0.04, 0.45, C('slateDark'), { x: (x0 + x1) / 2, z: cz + 1.75 }));
+  for (let i = 0; i < 5; i++) g.add(cylinder(0, 0.12, 0.02, 3, C('ink'), { x: x0 - 4 - i * 0.5, y: 0.065, z: cz - 1 + i * 0.5 }));
+  g.add(block(0.5, 1.4, 4.6, C('laterite'), { x: x1 - 0.3, z: cz }));
+  g.add(block(0.6, 0.3, 4.6, C('marigold'), { x: x1 - 0.3, y: 1.4, z: cz }));
+  col.box(x1 - 0.3, cz, 0.3, 2.3, 'backstop');
+}
+
 // ---------- assembly ----------
 export function buildWorld(content) {
   const rand = rng(2026);
@@ -502,13 +550,14 @@ export function buildWorld(content) {
     const [x, z] = polar(a, RING_R + 3.7);
     if (roads.some(([p, q]) => distToSegment(x, z, p[0], p[1], q[0], q[1]) < 3.4)) continue;
     if (keepOut.some((k) => !k.rect && Math.hypot(x - k.x, z - k.z) < k.r)) continue;
+    if (x > RUNWAY[0] && z > RUNWAY[1] - 1 && z < RUNWAY[3] + 1) continue;
     lamp(g, col, x, z, f);
   }
 
   // A backwater pond with a little houseboat, and paddy fields inside the ring
   const [px, pz] = polar(135, 30);
   g.add(disc(7.2, 28, C('sand'), { x: px, y: 0.026, z: pz }));
-  g.add(disc(6.2, 28, withMat(C('teal'), MAT.water), { x: px, y: 0.032, z: pz }));
+  g.add(disc(6.2, 28, withMat(C('teal'), MAT.water), { x: px, y: 0.062, z: pz })); // clear of the sand even at a wave trough
   for (let i = 0; i < 9; i++) {
     const [rx, rz] = polar(i * 40 + 10, 6.9);
     g.place(rock(rand, 0.35 + rand() * 0.3), px + rx, 0, pz + rz, rand() * TAU);
@@ -537,11 +586,11 @@ export function buildWorld(content) {
     const water = withMat(C('teal'), MAT.water);
     const [sx, sz] = polar(A, 70);
     g.add(disc(3.4, 20, C('sand'), { x: sx, y: 0.026, z: sz }));
-    g.add(disc(2.9, 20, water, { x: sx, y: 0.034, z: sz }));
+    g.add(disc(2.9, 20, water, { x: sx, y: 0.064, z: sz }));
     const stream = [];
     for (let r = 70; r <= ISLAND_R + 0.4; r += 2) stream.push(polar(A + Math.sin(r * 0.5) * 1.4, r));
     g.add(strip(stream, 3.0, C('sand'), 0.028));
-    g.add(strip(stream, 2.2, water, 0.036));
+    g.add(strip(stream, 2.2, water, 0.066));
     const [ux, uz] = [Math.cos(rad(A)), Math.sin(rad(A))];
     const [tx, tz] = [-uz, ux];
     const lip = polar(A + Math.sin((ISLAND_R + 0.4) * 0.5) * 1.4, ISLAND_R + 0.4);
@@ -567,6 +616,22 @@ export function buildWorld(content) {
     for (let r = 70; r <= ISLAND_R; r += 3) { const [bx, bz] = polar(A, r); keepOut.push({ x: bx, z: bz, r: 3.5 }); }
     f.falls = { x: lip[0] + ux * 6, y: -30, z: lip[1] + uz * 6 };
   }
+
+  // ----- Playground: a jump ramp, a cone slalom and a bowling alley -----
+  // The ramp faces east down a clear runway (between the skills and certification
+  // landmarks) all the way to the shore, so a boosted jump has room to land.
+  const ramps = [{ sx: 18, sz: 4, heading: Math.PI / 2, len: 7.5, back: 3.2, w: 4.8, h: 2.4 }];
+  for (const r of ramps) buildRamp(g, r);
+  keepOut.push({ rect: RUNWAY });
+  const cones = [];
+  for (let i = 0; i < 6; i++) cones.push({ kind: 'cone', x: 21 + i * 3.2, z: i % 2 ? -8.4 : -11.6 });
+  keepOut.push({ rect: [19, -14, 39, -6] });
+  const pins = [];
+  const headX = -35;
+  for (let k = 0; k < 4; k++) for (let j = 0; j <= k; j++) pins.push({ kind: 'pin', x: headX - k * 1.15, z: (j - k / 2) * 1.1 });
+  bowlingLane(g, col);
+  keepOut.push({ rect: [-42.5, -3.2, -20, 3.2] });
+  f.playground = { ramps, cones, pins, ball: { x: -23.5, z: 0 } };
 
   // Scenery scatter
   const blocked = (x, z, clear) => {
@@ -621,6 +686,7 @@ export function buildWorld(content) {
 
   return {
     geo: g, colliders: col, zones, tour, graph, spawn, features: f,
+    ground: (x, z) => groundHeight(ramps, x, z),
     boundary: BOUNDARY, radius: ISLAND_R, ringRadius: RING_R, plaza: PLAZA,
   };
 }

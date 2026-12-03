@@ -128,6 +128,16 @@ export function scaleAxes(m, sx, sy, sz) {
   return m;
 }
 
+// Rotation about an arbitrary unit axis (for rolling balls).
+export function axisRotation(out, x, y, z, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+  out[0] = t * x * x + c; out[1] = t * x * y + s * z; out[2] = t * x * z - s * y; out[3] = 0;
+  out[4] = t * x * y - s * z; out[5] = t * y * y + c; out[6] = t * y * z + s * x; out[7] = 0;
+  out[8] = t * x * z + s * y; out[9] = t * y * z - s * x; out[10] = t * z * z + c; out[11] = 0;
+  out[12] = 0; out[13] = 0; out[14] = 0; out[15] = 1;
+  return out;
+}
+
 export function project(viewProj, x, y, z, width, height) {
   const cx = viewProj[0] * x + viewProj[4] * y + viewProj[8] * z + viewProj[12];
   const cy = viewProj[1] * x + viewProj[5] * y + viewProj[9] * z + viewProj[13];
