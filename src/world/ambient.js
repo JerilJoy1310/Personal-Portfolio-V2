@@ -84,14 +84,14 @@ export class Ambient {
     // Clouds
     this.cloudMeshes = [0, 1, 2].map((i) => renderer.mesh(cloudGeo(i + 3), 20));
     this.clouds = [];
-    const count = lite ? 24 : 40;
+    // clouds drift far out over the sea, along the horizon
+    const count = lite ? 14 : 22;
     for (let i = 0; i < count; i++) {
-      const high = i % 7 === 0;
       this.clouds.push({
         a: this.rand() * TAU,
-        r: (high ? 150 : 96) + this.rand() * 90,
-        y: high ? 10 + this.rand() * 8 : -26 + this.rand() * 22,
-        s: 1.6 + this.rand() * 2.2,
+        r: 175 + this.rand() * 140,
+        y: 16 + this.rand() * 16,
+        s: 1.4 + this.rand() * 2,
         v: (0.004 + this.rand() * 0.01) * (this.rand() < 0.5 ? 1 : -1),
         k: i % 3,
       });
@@ -122,7 +122,7 @@ export class Ambient {
     // Hologram in the About pavilion
     if (f.hologram) {
       this.holo = f.hologram;
-      this.holoMesh = renderer.mesh(sphere(0.95, 0, C('marigold', 0.65)));
+      this.holoMesh = renderer.mesh(sphere(0.95, 0, C('marigold', 0.65), { smooth: false }));
       this.holoModel = mat4();
       this.items.push({ mesh: this.holoMesh, model: this.holoModel, shadow: false });
     }
@@ -221,6 +221,15 @@ export class Ambient {
       this.particles.push({ x, y, z, vx: (r() - 0.5) * 0.6, vy: 0.3 + r() * 0.5, vz: (r() - 0.5) * 0.6, life: 0, max: 0.18 + r() * 0.14, s: 0.16 + r() * 0.1, c: r() < 0.5 ? [1, 0.62, 0.2] : [1, 0.85, 0.45], g: 0, e: 1 });
     } else if (kind === 'firefly') {
       this.particles.push({ x, y, z, vx: (r() - 0.5) * 0.6, vy: (r() - 0.5) * 0.3, vz: (r() - 0.5) * 0.6, life: 0, max: 3 + r() * 3, s: 0.11 + r() * 0.06, c: [0.86, 1, 0.45], g: 0, e: 1, drift: true, flicker: r() * TAU });
+    } else if (kind === 'splash') {
+      // water thrown up when the rover hits the sea
+      const a = r() * TAU, sp = 1.2 + r() * 3.4;
+      this.particles.push({ x, y, z, vx: Math.cos(a) * sp, vy: 3 + r() * 4.5, vz: Math.sin(a) * sp, life: 0, max: 0.8 + r() * 0.5, s: 0.16 + r() * 0.2, c: [0.88, 0.96, 1], g: -15, soft: true, a: 0.8, floor: y - 0.05, sink: true });
+    } else if (kind === 'spray') {
+      this.particles.push({ x, y, z, vx: (r() - 0.5) * 1.8, vy: 1.4 + r() * 2.4, vz: (r() - 0.5) * 1.8, life: 0, max: 0.5 + r() * 0.3, s: 0.1 + r() * 0.12, c: [0.9, 0.97, 1], g: -13, soft: true, a: 0.65, floor: y - 0.05, sink: true });
+    } else if (kind === 'droplet') {
+      // raindrops bouncing off the ground
+      this.particles.push({ x, y, z, vx: (r() - 0.5) * 0.8, vy: 0.8 + r() * 1.1, vz: (r() - 0.5) * 0.8, life: 0, max: 0.25 + r() * 0.15, s: 0.05 + r() * 0.04, c: [0.86, 0.92, 1], g: -14, soft: true, a: 0.55, floor: y - 0.05, sink: true });
     } else if (kind === 'mist') {
       this.particles.push({ x: x + (r() - 0.5) * 3, y, z: z + (r() - 0.5) * 3, vx: (r() - 0.5) * 1.5, vy: 0.6 + r(), vz: (r() - 0.5) * 1.5, life: 0, max: 1.8 + r(), s: 1 + r() * 1.2, c: [0.94, 0.97, 1], g: 0, soft: true, a: 0.45 });
     }
@@ -249,7 +258,7 @@ export class Ambient {
       c.a += c.v * dt;
       const x = Math.cos(c.a) * c.r, z = Math.sin(c.a) * c.r;
       compose(m, x, c.y + Math.sin(t * 0.2 + c.r) * 0.6, z, c.a * 3, 0, 0, c.s);
-      const k = 1 - night * 0.72;
+      const k = (1 - night * 0.72) * (1 - (env.rain || 0) * 0.42);
       this.cloudMeshes[c.k].set(counts[c.k]++, m, k, k, k + night * 0.1, 0);
     }
     this.cloudMeshes.forEach((mesh, i) => mesh.upload(counts[i]));
@@ -404,6 +413,15 @@ export class Ambient {
     });
     this.birdMesh.upload(this.birds.length);
 
+    // now and then a fish breaks the surface of the pond
+    if (this.pond && Math.random() < dt / 5 && Math.hypot(this.pond.x - focus[0], this.pond.z - focus[1]) < 45) {
+      const a = Math.random() * TAU, rr = Math.sqrt(Math.random()) * (this.pond.r - 2.2);
+      const x = this.pond.x + Math.cos(a) * rr, z = this.pond.z + Math.sin(a) * rr;
+      if (!this.boat || Math.hypot(x - this.boat.x, z - this.boat.z) > 2.2) {
+        for (let k = 0; k < 5; k++) this.emit(x, 0.1, z, 'spray');
+        this.onFish?.(x, z);
+      }
+    }
     // fireflies over the pond and in the grass at night
     if (night > 0.5 && Math.random() < dt * 14) {
       const near = this.pond && Math.hypot(this.pond.x - focus[0], this.pond.z - focus[1]) < 40 && Math.random() < 0.4;
@@ -431,7 +449,10 @@ export class Ambient {
       }
       if (p.drag) { const f = Math.exp(-p.drag * dt); p.vx *= f; p.vz *= f; }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      if (p.y < 0.05 && p.g <= 0 && p.y > -1) { p.y = 0.05; p.vy = 0; }
+      if (p.sink) {
+        // water drops vanish back into the surface they came from
+        if (p.y < p.floor && p.vy < 0) { this.particles.splice(i, 1); continue; }
+      } else if (p.y < 0.05 && p.g <= 0 && p.y > -1) { p.y = 0.05; p.vy = 0; }
       const k = p.life / p.max, k2 = 1 - k;
       if (p.soft) {
         // puffs swell as they thin out

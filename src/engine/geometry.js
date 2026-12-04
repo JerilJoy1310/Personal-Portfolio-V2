@@ -6,7 +6,7 @@
 import { rng, compose, mat4 } from './math.js';
 
 export const STRIDE = 11;
-export const MAT = { matte: 0, foliage: 1, water: 2, glass: 3, paint: 4, cloud: 5, lamp: 6 };
+export const MAT = { matte: 0, foliage: 1, water: 2, glass: 3, paint: 4, cloud: 5, lamp: 6, sea: 7, grass: 8, ground: 9 };
 
 // Tag a colour with a material: withMat(hex('#fff'), MAT.paint)
 export const withMat = (col, m) => [col[0], col[1], col[2], col[3] || 0, m];
@@ -43,6 +43,17 @@ export class Geo {
   quad(a, b, c, d, col, hint) {
     this.tri(a, b, c, col, hint);
     this.tri(a, c, d, col, hint);
+  }
+
+  // A triangle with its own normal at each corner, for smooth, rounded shading.
+  triN(a, b, c, na, nb, nc, col) {
+    const e = col[3] || 0, mt = col[4] || 0;
+    const d = this.data;
+    for (const [p, n] of [[a, na], [b, nb], [c, nc]]) {
+      const l = Math.hypot(n[0], n[1], n[2]) || 1;
+      d.push(p[0], p[1], p[2], n[0] / l, n[1] / l, n[2] / l, col[0], col[1], col[2], e, mt);
+    }
+    this.count += 3;
   }
 
   // Merge another geometry, transformed by m (rotation, translation, uniform scale).
@@ -133,18 +144,33 @@ export function lathe(profile, seg, colFn, o = {}) {
   const g = new Geo();
   const x0 = o.x || 0, y0 = o.y || 0, z0 = o.z || 0;
   const p = (r, h, a) => [x0 + Math.cos(a) * r, y0 + h, z0 + Math.sin(a) * r];
+  // outward normal of each profile segment in the (r, h) plane (profile runs bottom to top)
+  const segN = [];
+  for (let k = 0; k < profile.length - 1; k++) {
+    const dr = profile[k + 1][0] - profile[k][0], dh = profile[k + 1][1] - profile[k][1], l = Math.hypot(dr, dh) || 1;
+    segN.push([dh / l, -dr / l]);
+  }
+  // smooth across gentle bends, keep a crease where the outline turns sharply
+  const joint = (a, b) => {
+    if (!a || !b) return a || b;
+    if (a[0] * b[0] + a[1] * b[1] < 0.6) return null;
+    const r = a[0] + b[0], h = a[1] + b[1], l = Math.hypot(r, h) || 1;
+    return [r / l, h / l];
+  };
   for (let k = 0; k < profile.length - 1; k++) {
     const [r0, h0] = profile[k], [r1, h1] = profile[k + 1];
     const col = typeof colFn === 'function' ? colFn(k, (h0 + h1) / 2) : colFn;
-    // The profile runs bottom to top, so (dh, -dr) points out of the solid.
-    const dr = r1 - r0, dh = h1 - h0, l = Math.hypot(dr, dh) || 1;
-    const nr = dh / l, nh = -dr / l, rm = (r0 + r1) / 2, hm = (h0 + h1) / 2;
+    const n0 = (o.smooth !== false && joint(segN[k - 1], segN[k])) || segN[k];
+    const n1 = (o.smooth !== false && joint(segN[k], segN[k + 1])) || segN[k];
+    const N = (n, a) => [Math.cos(a) * n[0], n[1], Math.sin(a) * n[0]];
     for (let i = 0; i < seg; i++) {
-      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2, am = (a0 + a1) / 2;
-      const hint = p(rm - nr * 0.05, hm - nh * 0.05, am);
-      if (r0 < 1e-4) g.tri(p(0, h0, 0), p(r1, h1, a1), p(r1, h1, a0), col, hint);
-      else if (r1 < 1e-4) g.tri(p(r0, h0, a0), p(r0, h0, a1), p(0, h1, 0), col, hint);
-      else g.quad(p(r0, h0, a0), p(r0, h0, a1), p(r1, h1, a1), p(r1, h1, a0), col, hint);
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+      if (r0 < 1e-4) g.triN(p(0, h0, 0), p(r1, h1, a1), p(r1, h1, a0), [0, n0[1] < 0 ? -1 : 1, 0], N(n1, a1), N(n1, a0), col);
+      else if (r1 < 1e-4) g.triN(p(r0, h0, a0), p(r0, h0, a1), p(0, h1, 0), N(n0, a0), N(n0, a1), [0, n1[1] < 0 ? -1 : 1, 0], col);
+      else {
+        g.triN(p(r0, h0, a0), p(r0, h0, a1), p(r1, h1, a1), N(n0, a0), N(n0, a1), N(n1, a1), col);
+        g.triN(p(r0, h0, a0), p(r1, h1, a1), p(r1, h1, a0), N(n0, a0), N(n1, a1), N(n1, a0), col);
+      }
     }
   }
   return g;
@@ -167,7 +193,14 @@ export function cylinder(rTop, rBottom, h, seg, col, o = {}) {
     const b0 = [x + c0 * rBottom, y, z + s0 * rBottom], b1 = [x + c1 * rBottom, y, z + s1 * rBottom];
     const t0 = [x + c0 * rTop, y + h, z + s0 * rTop], t1 = [x + c1 * rTop, y + h, z + s1 * rTop];
     const sideCol = o.sideFn ? o.sideFn(i) : col;
-    if (rTop > 0 && rBottom > 0) g.quad(b0, b1, t1, t0, sideCol, c);
+    if (o.smooth !== false) {
+      // round sides: each edge gets its own outward normal (tilted for cones)
+      const k = (rBottom - rTop) / Math.max(h, 1e-6);
+      const n0 = [c0, k, s0], n1 = [c1, k, s1];
+      if (rTop > 0 && rBottom > 0) { g.triN(b0, b1, t1, n0, n1, n1, sideCol); g.triN(b0, t1, t0, n0, n1, n0, sideCol); }
+      else if (rTop > 0) g.triN(b0, t1, t0, n0, n1, n0, sideCol);
+      else g.triN(b0, b1, [x, y + h, z], n0, n1, [(c0 + c1) / 2, k, (s0 + s1) / 2], sideCol);
+    } else if (rTop > 0 && rBottom > 0) g.quad(b0, b1, t1, t0, sideCol, c);
     else if (rTop > 0) g.tri(b0, t1, t0, sideCol, c);
     else g.tri(b0, b1, [x, y + h, z], sideCol, c);
     if (rTop > 0 && o.capTop !== false) g.tri([x, y + h, z], t0, t1, o.top || col, c);
@@ -215,9 +248,12 @@ export function sphere(r, detail, col, o = {}) {
   });
   const g = new Geo();
   const c = [x, y, z];
+  // an ellipsoid's surface normal: the unit direction with the squash undone
+  const nrm = (i) => [verts[i][0], verts[i][1] / sy, verts[i][2]];
   for (const [a, b, cc] of faces) {
     const fc = typeof col === 'function' ? col((pts[a][1] + pts[b][1] + pts[cc][1]) / 3 - y) : col;
-    g.tri(pts[a], pts[b], pts[cc], fc, c);
+    if (o.smooth === false) g.tri(pts[a], pts[b], pts[cc], fc, c);
+    else g.triN(pts[a], pts[b], pts[cc], nrm(a), nrm(b), nrm(cc), fc);
   }
   return g;
 }
@@ -252,11 +288,28 @@ export function disc(r, seg, col, o = {}) {
 export function strip(points, width, col, y = 0.02) {
   const g = new Geo();
   const hw = width / 2;
-  for (let i = 0; i < points.length - 1; i++) {
+  const n = points.length;
+  const normal = (a, b) => {
+    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+    return l < 1e-9 ? null : [-dz / l, dx / l];
+  };
+  // Mitred joints, so curved roads have no slivers of grass showing at the seams.
+  const off = [];
+  for (let i = 0; i < n; i++) {
+    let n1 = i > 0 ? normal(points[i - 1], points[i]) : null;
+    let n2 = i < n - 1 ? normal(points[i], points[i + 1]) : null;
+    n1 = n1 || n2 || [0, 1];
+    n2 = n2 || n1;
+    let mx = n1[0] + n2[0], mz = n1[1] + n2[1];
+    const ml = Math.hypot(mx, mz);
+    if (ml < 1e-6) { mx = n1[0]; mz = n1[1]; } else { mx /= ml; mz /= ml; }
+    const cos = Math.max(0.5, mx * n1[0] + mz * n1[1]);
+    off.push([(mx * hw) / cos, (mz * hw) / cos]);
+  }
+  for (let i = 0; i < n - 1; i++) {
     const [x0, z0] = points[i], [x1, z1] = points[i + 1];
-    const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1;
-    const nx = (-dz / l) * hw, nz = (dx / l) * hw;
-    g.quad([x0 + nx, y, z0 + nz], [x1 + nx, y, z1 + nz], [x1 - nx, y, z1 - nz], [x0 - nx, y, z0 - nz], col, [x0, y - 1, z0]);
+    const [ax, az] = off[i], [bx, bz] = off[i + 1];
+    g.quad([x0 + ax, y, z0 + az], [x1 + bx, y, z1 + bz], [x1 - bx, y, z1 - bz], [x0 - ax, y, z0 - az], col, [x0, y - 1, z0]);
   }
   return g;
 }

@@ -96,9 +96,10 @@ function wheelGeo() {
 }
 
 export class Rover {
-  constructor(renderer, spawn, ground = () => 0) {
+  constructor(renderer, spawn, ground = () => 0, { seaLevel = -Infinity } = {}) {
     this.spawn = spawn;
     this.ground = ground;
+    this.seaLevel = seaLevel;
     this.r = 1.25;
     this.body = renderer.mesh(bodyGeo());
     this.tail = renderer.mesh(tailGeo(), 1);
@@ -144,6 +145,7 @@ export class Rover {
     this.bump = 0;
     this.braking = false;
     this.boosting = false;
+    this.depth = 0;
   }
 
   get forward() {
@@ -161,7 +163,8 @@ export class Rover {
 
     const top = ctl.boost ? 21 : 13.5;
     if (grounded) {
-      const cap = Math.min(top, ctl.maxSpeed ?? Infinity);
+      // wading slows the rover down, more the deeper it goes
+      const cap = Math.min(top * (1 - Math.min(0.6, this.depth * 1.1)), ctl.maxSpeed ?? Infinity);
       if (ctl.throttle > 0) {
         // never accelerate past the cap (boost pulls harder than the cap bleeds off)
         if (vf < cap) vf = Math.min(cap, vf + (vf < 0 ? 30 : ctl.boost ? 26 : 17) * ctl.throttle * dt);
@@ -174,6 +177,7 @@ export class Rover {
       if (vf > cap) vf = Math.max(cap, vf - 24 * dt);
       if (vf < -6.5) vf = -6.5;
       if (ctl.brake) vf *= Math.exp(-2.2 * dt);
+      if (this.depth > 0.02) vf *= Math.exp(-this.depth * 1.6 * dt);
       vf -= GRAVITY * this.slope * 0.6 * dt; // hills pull you back
     } else {
       vf *= Math.exp(-0.05 * dt);
@@ -240,6 +244,7 @@ export class Rover {
       this.airTime += dt;
     }
 
+    this.depth = Math.max(0, this.seaLevel - this.y);
     this.speed = this.vx * nfx + this.vz * nfz;
     this.slip = grounded ? Math.abs(this.vx * nrx + this.vz * nrz) : 0;
 

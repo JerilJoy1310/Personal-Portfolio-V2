@@ -6,6 +6,9 @@ import { Rover } from './world/rover.js';
 import { Tokens } from './world/tokens.js';
 import { Props } from './world/props.js';
 import { Tracks } from './world/tracks.js';
+import { Ripples } from './world/ripples.js';
+import { Weather } from './world/weather.js';
+import { grassPatch } from './world/grass.js';
 import { Ambient } from './world/ambient.js';
 import { PALETTE } from './world/palette.js';
 import { Input } from './ui/input.js';
@@ -34,6 +37,7 @@ const ENV = {
   },
 };
 const FOG = [70, 235];
+const GRASS_SIZE = 56;
 const blendEnv = (k) => {
   const out = {};
   for (const key of Object.keys(ENV.day)) {
@@ -52,7 +56,7 @@ function boot() {
   // Bloom costs a few extra passes, so phones skip it (?bloom / ?nobloom override).
   const bloom = /[?&]bloom\b/.test(location.search) || (!touch && !/[?&]nobloom\b/.test(location.search));
   try {
-    renderer = new Renderer(canvas, { shadowSize: touch ? 1024 : 2048, maxDpr: touch ? 1.5 : bloom ? 1.75 : 2, post: bloom });
+    renderer = new Renderer(canvas, { shadowSize: touch ? 1536 : 3072, maxDpr: touch ? 1.5 : bloom ? 1.75 : 2, post: bloom, pcf: touch ? 1 : 2 });
   } catch (err) {
     console.warn('3D unavailable:', err);
     hud.fallback();
@@ -61,16 +65,21 @@ function boot() {
 
   const world = buildWorld(content);
   const staticMesh = renderer.mesh(world.geo);
-  const rover = new Rover(renderer, world.spawn, world.ground);
+  const seaMesh = renderer.mesh(world.sea);
+  renderer.grassMask(world.grassMask);
+  const grassMesh = renderer.mesh(grassPatch(touch ? 16000 : 44000, GRASS_SIZE));
+  const rover = new Rover(renderer, world.spawn, world.ground, { seaLevel: world.seaLevel });
   const [first, ...rest] = content.name.split(' ');
   const tokens = new Tokens(renderer, [
     // kasavu colours: the first name in gold, the rest in white, on laterite stone
     { text: first, cell: 1.0, size: 0.9, z: -2, colors: [PALETTE.marigold, '#e8b450', '#d39a2e'] },
     { text: rest.join(' '), cell: 0.55, size: 0.48, z: 5, colors: [PALETTE.kasavu, '#efe7d6', '#fbf7ee'] },
   ]);
-  const props = new Props(renderer, world.features.playground, world.ground);
+  const props = new Props(renderer, world.features.playground, world.ground, world.seaLevel);
   const tracks = new Tracks(renderer, (x, z) => props.surface(x, z));
   const ambient = new Ambient(renderer, world, { lite: touch });
+  const ripples = new Ripples(renderer);
+  const weather = new Weather(renderer, { lite: touch });
   const sound = new Sound();
   const autopilot = new Autopilot(world);
   const input = new Input({ stick: document.getElementById('stick'), knob: document.querySelector('.stick__knob'), boost: document.getElementById('boost') });
@@ -82,20 +91,50 @@ function boot() {
   ]);
   hud.el.labels.hidden = true;
 
-  const items = [{ mesh: staticMesh }, tracks.item, ...rover.items(), { mesh: tokens.mesh }, ...props.drawables, ...ambient.items];
+  const items = [
+    { mesh: staticMesh }, { mesh: seaMesh, shadow: false }, { mesh: grassMesh, shadow: false },
+    tracks.item, ripples.item, ...rover.items(), { mesh: tokens.mesh }, ...props.drawables, ...ambient.items, ...weather.items,
+  ];
+  const SEA_Y = world.seaLevel + 0.07;
+  const pond = world.features.pond, spring = world.features.spring;
 
   // ---- feel: landings shake the camera, things clatter, sound follows ----
   let shake = 0, lastAirToast = -10;
   rover.onLand = (impact, airTime) => {
     shake = Math.max(shake, Math.min(0.75, impact * 0.075));
-    sound.land(impact);
-    tracks.stamp(0.25);
-    const n = Math.min(18, Math.round(impact * 2));
-    for (let i = 0; i < n; i++) ambient.emit(rover.x + (Math.random() - 0.5) * 2, 0.2 + rover.y, rover.z + (Math.random() - 0.5) * 2.4, 'puff');
+    if (rover.depth > 0.05) {
+      splashAt(rover.x, rover.z, impact * 1.4);
+    } else {
+      sound.land(impact);
+      tracks.stamp(0.25);
+      const n = Math.min(18, Math.round(impact * 2));
+      for (let i = 0; i < n; i++) ambient.emit(rover.x + (Math.random() - 0.5) * 2, 0.2 + rover.y, rover.z + (Math.random() - 0.5) * 2.4, 'puff');
+    }
     if (airTime > 0.85 && t - lastAirToast > 5) {
       lastAirToast = t;
       hud.toast(`Airborne for ${airTime.toFixed(1)} seconds`, 2200);
     }
+  };
+  function splashAt(x, z, strength) {
+    const n = Math.min(28, 8 + Math.round(strength * 2));
+    for (let i = 0; i < n; i++) ambient.emit(x + (Math.random() - 0.5) * 2.2, SEA_Y, z + (Math.random() - 0.5) * 2.6, 'splash');
+    ripples.spawn(x, SEA_Y, z, 3.5 + strength * 0.15, 1.6, 0.75);
+    ripples.spawn(x, SEA_Y, z, 2, 1.1, 0.6);
+    sound.splash(strength);
+  }
+  // rain landing: rings on water, little bounces on land
+  weather.onDrop = (x, z) => {
+    const r = Math.hypot(x, z);
+    if (r > world.shore + 0.4) ripples.spawn(x, SEA_Y, z, 0.3 + Math.random() * 0.2, 0.55, 0.5);
+    else if (pond && Math.hypot(x - pond.x, z - pond.z) < pond.r - 1.2) ripples.spawn(x, 0.11, z, 0.3, 0.55, 0.5);
+    else if (spring && Math.hypot(x - spring.x, z - spring.z) < spring.r - 0.2) ripples.spawn(x, 0.11, z, 0.3, 0.55, 0.5);
+    else if (r < world.shore) ambient.emit(x, world.ground(x, z) + 0.05, z, 'droplet');
+  };
+  weather.onThunder = (delay, power) => sound.thunder(power, delay);
+  ambient.onFish = (x, z) => {
+    ripples.spawn(x, 0.11, z, 1.5, 1.7, 0.6);
+    ripples.spawn(x, 0.11, z, 0.8, 1.1, 0.5);
+    if (Math.hypot(x - rover.x, z - rover.z) < 26) sound.plop();
   };
   rover.onBump = (s) => { shake = Math.max(shake, Math.min(0.4, s * 0.04)); sound.hit('thud', s); };
   props.onHit = (kind, s) => sound.hit(kind, s);
@@ -104,13 +143,14 @@ function boot() {
     if (n === 10) { hud.toast('Strike! All ten pins down', 3200); sound.chime(3); }
     else if (n >= 7) { hud.toast(`${n} pins down. Nice roll!`, 2800); sound.chime(2); }
     else if (n > 0) hud.toast(n === 1 ? 'One pin down' : `${n} pins down`, 2400);
-    else hud.toast('Gutter ball! Try again', 2400);
+    else hud.toast('No pins down. Try again', 2400);
   };
   // First visit to the playground: a hint, once each.
   const hints = [
     { x: play.ramps[0].sx - 6, z: play.ramps[0].sz, r: 9, text: touch ? 'Hold Boost up the ramp for big air' : 'Hold Shift up the ramp for big air' },
     { x: play.ball.x + 3, z: play.ball.z, r: 8, text: 'Push the big ball down the lane' },
     { x: 29, z: -10, r: 9, text: 'Weave through the cones, or don’t' },
+    { shore: 69, text: 'Drive into the waves for a splash' },
   ];
   const soundBtn = document.getElementById('sound');
   const showSound = () => {
@@ -140,6 +180,18 @@ function boot() {
   };
   setNight(nightTarget === 1, false);
   dayNightBtn.addEventListener('click', () => setNight(nightTarget === 0, true));
+  // ---- monsoon rain, any time ----
+  let raining = /[?&]rain\b/.test(location.search);
+  const rainBtn = document.getElementById('rain');
+  const setRain = (on, announce) => {
+    raining = on;
+    weather.setRain(on);
+    rainBtn.setAttribute('aria-pressed', String(on));
+    if (announce) hud.toast(on ? 'Monsoon rain sweeps in' : 'The rain clears', 2000);
+  };
+  setRain(raining, false);
+  if (raining) weather.rain = 1;
+  rainBtn.addEventListener('click', () => setRain(!raining, true));
   const lights = new Float32Array(48);
   const lampList = [...world.features.lamps];
   if (world.features.hologram) { const h = world.features.hologram; lampList.push([h.x, h.y, h.z, 4.5]); }
@@ -227,6 +279,7 @@ function boot() {
   });
   input.on('h', () => { if (state !== 'intro') { ambient.honk(rover); sound.unlock(); sound.horn(); } });
   input.on('n', () => setNight(nightTarget === 0, true));
+  input.on('k', () => setRain(!raining, true));
   input.on('m', () => { sound.toggle(); showSound(); hud.toast(sound.enabled ? 'Sound on' : 'Sound off', 1400); });
   input.on('escape', () => {
     if (hud.classicOpen) hud.closeClassic();
@@ -257,8 +310,26 @@ function boot() {
     }
   }
 
+  let wasWet = false, wake = 0;
+  function water(dt) {
+    const wet = rover.depth > 0.05 && !rover.air;
+    const speed = Math.abs(rover.speed);
+    if (wet && !wasWet && speed > 3.5) splashAt(rover.x, rover.z, speed * 0.6);
+    wasWet = wet;
+    if (!wet || speed < 1) return;
+    wake += speed * dt;
+    const [rl, rr] = rover.rearContacts();
+    if (wake > 0.5) {
+      wake = 0;
+      for (const [x, z] of [rl, rr]) ripples.spawn(x, SEA_Y, z, 1.4 + speed * 0.12, 1.6, 0.45);
+    }
+    const fx = Math.sin(rover.h), fz = Math.cos(rover.h);
+    if (Math.random() < speed / 8) ambient.emit(rover.x + fx * 1.2 + (Math.random() - 0.5) * 1.4, SEA_Y, rover.z + fz * 1.2 + (Math.random() - 0.5) * 1.4, 'spray');
+    if (Math.random() < speed / 10) for (const [x, z] of [rl, rr]) ambient.emit(x, SEA_Y, z, 'spray');
+  }
+
   function emitDust(ctl) {
-    if (rover.air) return;
+    if (rover.air || rover.depth > 0.05) return;
     const [rl, rr] = rover.rearContacts();
     const y = rover.y + 0.15;
     const busy = (Math.abs(ctl.throttle) > 0.4 && Math.abs(rover.speed) < 8 && Math.abs(rover.speed) > 0.4) || rover.slip > 2.4 || (ctl.boost && rover.speed > 8);
@@ -272,7 +343,8 @@ function boot() {
 
   function updateHints() {
     for (const h of hints) {
-      if (!h.done && Math.hypot(rover.x - h.x, rover.z - h.z) < h.r) {
+      const near = h.shore ? Math.hypot(rover.x, rover.z) > h.shore : Math.hypot(rover.x - h.x, rover.z - h.z) < h.r;
+      if (!h.done && near) {
         h.done = true;
         if (!autopilot.active) hud.toast(h.text, 3200);
       }
@@ -326,9 +398,11 @@ function boot() {
     tracks.step(dt, rover.rearContacts(), skid, rover.air);
     tracks.update(dt);
     night = damp(night, nightTarget, 1.6, dt);
-    ambient.update(dt, t, rover, { night, focus: [cam.tx, cam.tz] });
-    sound.update(dt, rover, ctl, night);
-    if (state !== 'intro') { emitDust(ctl); updateZones(); updateHints(); }
+    ambient.update(dt, t, rover, { night, focus: [cam.tx, cam.tz], rain: weather.rain });
+    weather.update(dt, [cam.tx, cam.tz], { night });
+    ripples.update(dt);
+    sound.update(dt, rover, ctl, { night, rain: weather.rain });
+    if (state !== 'intro') { emitDust(ctl); water(dt); updateZones(); updateHints(); }
 
     // camera
     const { width, height } = renderer.resize();
@@ -372,10 +446,29 @@ function boot() {
       }
     }
     const env = blendEnv(night);
+    const rain = weather.rain;
+    let fog = FOG;
+    if (rain > 0) {
+      // overcast: a dimmer sun, grey haze closing in, softer colours
+      const grey = [lerp(0.6, 0.05, night), lerp(0.65, 0.06, night), lerp(0.69, 0.075, night)];
+      env.sun = env.sun.map((v) => v * (1 - 0.7 * rain));
+      env.fog = env.fog.map((v, i) => lerp(v, grey[i], 0.8 * rain));
+      env.sky = env.sky.map((v, i) => lerp(v, grey[i] * 0.45, 0.45 * rain));
+      env.reflTop = env.reflTop.map((v, i) => lerp(v, grey[i] * 0.6, 0.7 * rain));
+      env.reflHorizon = env.reflHorizon.map((v, i) => lerp(v, grey[i] * 0.8, 0.7 * rain));
+      env.saturation *= 1 - 0.2 * rain;
+      env.exposure *= 1 + 0.15 * rain;
+      fog = [FOG[0] - 28 * rain, FOG[1] - 100 * rain];
+    }
+    if (weather.flash > 0) {
+      env.exposure *= 1 + weather.flash * 1.5;
+      env.sky = env.sky.map((v) => v + weather.flash * 0.3);
+    }
     const fx = Math.sin(rover.h), fz = Math.cos(rover.h);
     renderer.render({
       items, viewProj, lightViewProj, lightDir: LIGHT_DIR, camera: [cam.x, cam.y, cam.z],
-      sun: env.sun, sky: env.sky, ground: env.ground, fogColor: env.fog, fog: FOG,
+      sun: env.sun, sky: env.sky, ground: env.ground, fogColor: env.fog, fog,
+      wet: rain, rover: [rover.x, rover.y, rover.z], focus: [cam.tx, 0, cam.tz], grassSize: GRASS_SIZE,
       time: t, night, exposure: env.exposure, saturation: env.saturation, reflTop: env.reflTop, reflHorizon: env.reflHorizon,
       lights, lightColor: env.lightColor,
       headPos: [rover.x + fx * 1.35, rover.y + 0.75, rover.z + fz * 1.35], headDir: [fx * 0.96, -0.27, fz * 0.96],
@@ -392,11 +485,12 @@ function boot() {
 
   if (/[?&]debug\b/.test(location.search)) {
     window.__island = {
-      world, renderer, rover, tokens, props, tracks, sound, ambient, autopilot, hud, items, cam,
+      world, renderer, rover, tokens, props, tracks, ripples, weather, sound, ambient, autopilot, hud, items, cam,
+      setRain: (on) => setRain(on, true),
       get state() { return state; },
       start: () => beginPlay(false),
       tour: () => beginPlay(true),
-      teleport(x, z, h = Math.PI) { rover.x = x; rover.z = z; rover.h = h; rover.vx = rover.vz = 0; },
+      teleport(x, z, h = Math.PI) { rover.x = x; rover.z = z; rover.h = h; rover.vx = rover.vz = rover.vy = 0; rover.y = rover.groundY = world.ground(x, z); },
     };
   }
 }

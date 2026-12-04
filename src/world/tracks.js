@@ -33,7 +33,7 @@ export class Tracks {
       const [x, z] = contacts[w];
       const prev = this.last[w];
       const ground = this.surface(x, z);
-      if (s <= 0 || ground > 0.1) { this.last[w] = null; continue; }
+      if (s <= 0 || ground > 0.1 || ground < -0.05) { this.last[w] = null; continue; }
       if (!prev) { this.last[w] = [x, z]; continue; }
       const dx = x - prev[0], dz = z - prev[1], len = Math.hypot(dx, dz);
       if (len < 0.3) continue;

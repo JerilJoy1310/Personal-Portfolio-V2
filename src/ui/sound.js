@@ -1,8 +1,10 @@
-// Procedural sound with the Web Audio API: an engine that revs with speed, tyre
-// squeal, gravel rumble, impacts, the horn, backwater waves and crickets at night.
-// Nothing is downloaded. Audio starts only after the visitor clicks or presses a key.
+// Sound with the Web Audio API. Effects are made in code: an engine that revs with
+// speed, tyre squeal, gravel rumble, impacts, the horn, waves, wind, rain and
+// crickets. The music is three CC0 tracks by Kounine, written for Bruno Simon's
+// portfolio, streamed one after another. Audio starts only after a click or key press.
 
 const KEY = 'island-sound';
+const TRACKS = ['assets/music/baguira.mp3', 'assets/music/boy.mp3', 'assets/music/sudo.mp3'];
 
 export class Sound {
   constructor() {
@@ -13,6 +15,9 @@ export class Sound {
     this.last = {};
     this.voices = 0;
     this.nextChirp = 0;
+    this.nextBird = 3;
+    this.track = Math.floor(Math.random() * TRACKS.length);
+    this.music = null;
     document.addEventListener('visibilitychange', () => this.#suspend(document.hidden));
   }
 
@@ -48,13 +53,52 @@ export class Sound {
 
   #level() {
     if (!this.ctx) return;
-    this.master.gain.setTargetAtTime(this.enabled && !this.paused ? 0.85 : 0, this.ctx.currentTime, 0.06);
+    const on = this.enabled && !this.paused;
+    this.master.gain.setTargetAtTime(on ? 0.85 : 0, this.ctx.currentTime, 0.06);
+    this.musicOut.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.15);
+    this.#playMusic(on && !document.hidden);
   }
 
   #suspend(hidden) {
     if (!this.ctx) return;
     if (hidden) this.ctx.suspend();
     else if (this.enabled) this.ctx.resume();
+    this.#playMusic(!hidden && this.enabled && !this.paused);
+  }
+
+  #playMusic(on) {
+    const el = this.music;
+    if (!el) return;
+    if (on && el.paused) el.play().catch(() => { /* waits for the next gesture */ });
+    else if (!on && !el.paused) el.pause();
+  }
+
+  // Music: a playlist streamed through its own gain, kept out of the effects
+  // compressor so it never pumps when things crash.
+  #buildMusic() {
+    const ctx = this.ctx;
+    this.musicOut = ctx.createGain();
+    this.musicOut.gain.value = 0;
+    this.musicOut.connect(ctx.destination);
+    this.musicGain = ctx.createGain();
+    this.musicGain.gain.value = 0;
+    this.musicGain.connect(this.musicOut);
+    const el = new Audio();
+    el.preload = 'auto';
+    el.src = TRACKS[this.track];
+    el.addEventListener('ended', () => {
+      this.track = (this.track + 1) % TRACKS.length;
+      el.src = TRACKS[this.track];
+      this.#playMusic(this.enabled && !this.paused && !document.hidden);
+    });
+    try {
+      ctx.createMediaElementSource(el).connect(this.musicGain);
+    } catch {
+      el.volume = 0.4; // plays without Web Audio routing
+    }
+    this.music = el;
+    // fade in gently after the first click
+    this.musicGain.gain.setTargetAtTime(0.42, ctx.currentTime + 0.4, 1.6);
   }
 
   #build() {
@@ -66,6 +110,7 @@ export class Sound {
     comp.threshold.value = -16;
     comp.ratio.value = 5;
     this.master.connect(comp).connect(ctx.destination);
+    this.#buildMusic();
     this.#level();
 
     const len = ctx.sampleRate * 2;
@@ -114,7 +159,7 @@ export class Sound {
     this.rollGain.gain.value = 0;
     this.#noiseLoop('lowpass', 380, 0.7).connect(this.rollGain).connect(this.master);
 
-    // Backwater waves: slow swells of filtered noise.
+    // Waves on the beach: slow swells of filtered noise.
     this.waveGain = ctx.createGain();
     this.waveGain.gain.value = 0.02;
     const swell = this.#osc('sine', 0.09);
@@ -122,6 +167,29 @@ export class Sound {
     swellAmt.gain.value = 0.016;
     swell.connect(swellAmt).connect(this.waveGain.gain);
     this.#noiseLoop('lowpass', 520, 0.5).connect(this.waveGain).connect(this.master);
+
+    // Wind through the trees, in slow gusts.
+    this.windGain = ctx.createGain();
+    this.windGain.gain.value = 0.012;
+    const gust = this.#osc('sine', 0.07);
+    const gustAmt = ctx.createGain();
+    gustAmt.gain.value = 0.009;
+    gust.connect(gustAmt).connect(this.windGain.gain);
+    this.#noiseLoop('bandpass', 520, 0.6).connect(this.windGain).connect(this.master);
+
+    // Rain: a hiss on top of a softer patter.
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = 0;
+    this.#noiseLoop('highpass', 1800, 0.5).connect(this.rainGain);
+    const patter = ctx.createGain();
+    patter.gain.value = 0.7;
+    this.#noiseLoop('bandpass', 700, 0.8).connect(patter).connect(this.rainGain);
+    this.rainGain.connect(this.master);
+
+    // Water churning round the wheels when the rover wades in.
+    this.churnGain = ctx.createGain();
+    this.churnGain.gain.value = 0;
+    this.#noiseLoop('bandpass', 480, 1.2).connect(this.churnGain).connect(this.master);
   }
 
   #osc(type, freq, detune = 0) {
@@ -147,8 +215,9 @@ export class Sound {
     return f;
   }
 
-  // Per-frame: engine pitch, squeal and rumble follow the rover.
-  update(dt, rover, ctl, night) {
+  // Per-frame: engine pitch, squeal and rumble follow the rover; rain, wind and
+  // birds follow the weather and the time of day.
+  update(dt, rover, ctl, { night = 0, rain = 0 } = {}) {
     if (!this.ready) return;
     const now = this.ctx.currentTime;
     const speed = Math.abs(rover.speed);
@@ -163,7 +232,23 @@ export class Sound {
     const skid = rover.air ? 0 : Math.max(0, Math.min(1, (rover.slip - 2.4) / 4));
     this.squealGain.gain.setTargetAtTime(skid * 0.05, now, 0.05);
     this.squealTone.frequency.setTargetAtTime(900 + speed * 12, now, 0.1);
-    this.rollGain.gain.setTargetAtTime(rover.air ? 0 : Math.min(0.09, speed * 0.006), now, 0.08);
+    const wading = rover.depth > 0.03;
+    this.rollGain.gain.setTargetAtTime(rover.air || wading ? 0 : Math.min(0.09, speed * 0.006), now, 0.08);
+    const churn = wading ? Math.min(1, speed / 7) * Math.min(1, rover.depth * 3) : 0;
+    this.churnGain.gain.setTargetAtTime(churn * 0.14, now, 0.08);
+    this.rainGain.gain.setTargetAtTime(rain * 0.12, now, 0.4);
+    this.windGain.gain.setTargetAtTime(0.012 + rain * 0.03, now, 0.6);
+
+    // birdsong by day
+    this.nextBird -= dt;
+    if (night < 0.35 && rain < 0.3 && this.nextBird <= 0) {
+      this.nextBird = 2.5 + Math.random() * 6;
+      const base = 2600 + Math.random() * 1600, notes = 3 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < notes; i++) {
+        const f = base * (1 + (Math.random() - 0.5) * 0.25);
+        this.#blip(f, 0.07, 0.012 + Math.random() * 0.01, now + i * (0.09 + Math.random() * 0.06), 'sine', f * 1.35);
+      }
+    }
 
     // crickets after dark
     this.nextChirp -= dt;
@@ -247,6 +332,39 @@ export class Sound {
       this.#blip(120, 0.2, 0.08 + k * 0.25, undefined, 'sine', 45);
       this.#burst('lowpass', 420, 1, 0.1, 0.05 + k * 0.12);
     }
+  }
+
+  splash(strength = 5) {
+    if (!this.ready || !this.#limit('splash', 0.15)) return;
+    const k = Math.min(1, strength / 10);
+    this.#burst('lowpass', 900, 0.7, 0.45, 0.12 + k * 0.25);
+    this.#burst('bandpass', 2200, 0.9, 0.3, 0.05 + k * 0.12);
+    this.#blip(220, 0.25, 0.05 + k * 0.1, undefined, 'sine', 70);
+  }
+
+  // a fish breaking the surface
+  plop() {
+    if (!this.ready || !this.#limit('plop', 0.4)) return;
+    this.#blip(520, 0.09, 0.05, undefined, 'sine', 170);
+    this.#burst('bandpass', 1300, 1.2, 0.08, 0.04);
+  }
+
+  thunder(power = 1, delay = 1) {
+    if (!this.ready) return;
+    const at = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    src.buffer = this.noise;
+    src.loop = true;
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(380, at);
+    f.frequency.exponentialRampToValueAtTime(90, at + 3.5);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(0.35 * power, at + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 4);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(at, Math.random());
+    this.#track(src, at + 4.1);
+    if (delay < 1) this.#burst('bandpass', 1500, 0.7, 0.18, 0.12 * power, at);
   }
 
   land(impact) {

@@ -147,6 +147,7 @@ a:hover { text-decoration-color: var(--laterite); }
 .help dt { white-space: nowrap; }
 .help dd { margin: 0; text-align: right; color: var(--ink-soft); }
 .help p { margin: 12px 0 0; font-size: 14px; color: var(--ink-soft); }
+.help .help__credit { font-size: 12px; }
 kbd {
   font: 700 12px/1 var(--display);
   display: inline-block;

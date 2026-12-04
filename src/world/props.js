@@ -55,8 +55,9 @@ function orthonormalize(m) {
 }
 
 export class Props {
-  constructor(renderer, playground, ground = () => 0) {
+  constructor(renderer, playground, ground = () => 0, seaLevel = -Infinity) {
     this.ground = ground;
+    this.seaLevel = seaLevel;
     this.items = [];
     this.meshes = {};
     const byKind = { pin: [], cone: [] };
@@ -90,10 +91,11 @@ export class Props {
     return [{ mesh: this.meshes.pin }, { mesh: this.meshes.cone }, { mesh: this.ballMesh, model: this.ballModel }];
   }
 
-  // Height of whatever the prop stands on: the lane's planks, a ramp or the grass.
+  // Height of whatever the prop rests on: the lane's planks, a ramp, the ground,
+  // or the sea, where things float.
   surface(x, z) {
     const onLane = x > LANE.x0 && x < LANE.x1 && Math.abs(z) < LANE.hw;
-    return Math.max(onLane ? LANE.top : 0, this.ground(x, z));
+    return Math.max(onLane ? LANE.top : -Infinity, this.ground(x, z), this.seaLevel - 0.15);
   }
 
   // Where the prop's mass sits on the ground plane (moves as it tips)

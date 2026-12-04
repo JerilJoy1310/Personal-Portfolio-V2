@@ -18,6 +18,10 @@ uniform mat4 u_lightViewProj;
 uniform mat4 u_model;
 uniform float u_time;
 uniform float u_alphaMode;
+uniform vec3 u_rover;
+uniform vec3 u_focus;
+uniform float u_grassSize;
+uniform sampler2D u_grassMask;
 out vec3 v_normal;
 out vec3 v_color;
 out vec3 v_world;
@@ -28,23 +32,67 @@ out float v_alpha;
 void main() {
   mat4 m = u_model * mat4(i_m0, i_m1, i_m2, i_m3);
   vec4 world = m * vec4(a_position, 1.0);
+  vec3 nrm = a_normal;
+  float material = a_material;
+  if (a_material > 7.5 && a_material < 8.5) {
+    // Grass: a patch of blades that wraps around the camera target, so the lawn
+    // always looks full. The normal slot carries each blade's root.
+    vec2 root = a_normal.xz;
+    vec2 wr = u_focus.xz + mod(root - u_focus.xz + u_grassSize * 0.5, u_grassSize) - u_grassSize * 0.5;
+    vec3 local = a_position - vec3(root.x, 0.0, root.y);
+    float lawn = texture(u_grassMask, (wr + 80.0) / 160.0).r;
+    vec2 dd = abs(wr - u_focus.xz);
+    float k = smoothstep(0.35, 0.8, lawn) * (1.0 - smoothstep(u_grassSize * 0.34, u_grassSize * 0.5, max(dd.x, dd.y)));
+    float tip = step(0.001, local.y) * local.y * k;
+    // gusts roll across the field, and the rover flattens what it drives over
+    float gust = sin(dot(wr, vec2(0.21, 0.13)) - u_time * 1.7) * 0.5 + 0.5;
+    float sway = sin(u_time * 2.3 + wr.x * 0.9 + wr.y * 0.7) * 0.08;
+    vec2 bend = vec2(0.55, 0.32) * (gust * 0.55 + 0.08) + vec2(sway, sway * 0.6);
+    vec2 away = wr - u_rover.xz;
+    float d = length(away);
+    float push = max(0.0, 1.0 - d / 2.6);
+    push *= push;
+    bend += away / max(d, 0.001) * push * 1.6;
+    world = vec4(wr.x + local.x * k + bend.x * tip, local.y * k * (1.0 - push * 0.65), wr.y + local.z * k + bend.y * tip, 1.0);
+    nrm = vec3(0.0, 1.0, 0.0);
+    material = 1.0;
+  }
   if (a_material > 0.5 && a_material < 1.5) {
     // wind in leaves and grass, stronger higher up
     float h = clamp(world.y, 0.0, 7.0);
     float w = sin(u_time * 1.7 + world.x * 0.37 + world.z * 0.29) + 0.5 * sin(u_time * 2.9 + world.x * 0.9);
     world.x += w * 0.03 * h;
     world.z += cos(u_time * 1.3 + world.z * 0.41) * 0.022 * h;
+    // grass and bushes part around the rover
+    vec2 away = world.xz - u_rover.xz;
+    float d = length(away);
+    if (d < 2.8 && world.y < 1.6) {
+      float k = 1.0 - d / 2.8;
+      k *= k;
+      float hh = clamp(world.y - u_rover.y, 0.0, 1.6);
+      world.xz += away / max(d, 0.001) * k * hh * 0.9;
+      world.y -= k * hh * 0.45;
+    }
   }
   if (a_material > 1.5 && a_material < 2.5 && a_normal.y > 0.5) {
     world.y += sin(u_time * 1.4 + world.x * 0.8 + world.z * 0.6) * 0.025;
   }
+  if (a_material > 6.5 && a_material < 7.5) {
+    // sea: a long swell offshore, and surges that wash up and back on the beach
+    float r = length(world.xz);
+    float off = smoothstep(76.0, 130.0, r);
+    float a = atan(world.z, world.x);
+    float swell = sin(dot(world.xz, vec2(0.13, 0.08)) + u_time * 0.9) * 0.6 + sin(dot(world.xz, vec2(-0.07, 0.17)) + u_time * 1.3) * 0.4;
+    float surge = sin(u_time * 0.85 + r * 0.35 + sin(a * 5.0) * 1.5);
+    world.y += mix(0.04, 0.26, off) * swell + 0.07 * (1.0 - off) * surge;
+  }
   v_world = world.xyz;
-  v_normal = mat3(m) * a_normal;
+  v_normal = mat3(m) * nrm;
   v_color = a_color.rgb * i_tint.rgb;
   // translucent items use the instance alpha for opacity instead of glow
   v_emissive = u_alphaMode > 0.5 ? a_color.a : max(a_color.a, i_tint.a);
   v_alpha = u_alphaMode > 0.5 ? i_tint.a : 1.0;
-  v_material = a_material;
+  v_material = material;
   v_light = u_lightViewProj * world;
   gl_Position = u_viewProj * world;
 }`;
@@ -69,12 +117,14 @@ uniform vec3 u_camera;
 uniform sampler2DShadow u_shadowMap;
 uniform float u_texel;
 uniform float u_shadows;
+uniform float u_pcf;
 uniform float u_time;
 uniform float u_night;
 uniform float u_exposure;
 uniform float u_saturation;
 uniform float u_alphaMode;
 uniform float u_bloomGain;
+uniform float u_wet;
 uniform vec3 u_reflTop;
 uniform vec3 u_reflHorizon;
 uniform vec4 u_lights[12];
@@ -87,17 +137,36 @@ float shadowAt(vec3 n) {
   vec3 p = v_light.xyz / v_light.w * 0.5 + 0.5;
   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
   float bias = 0.0008 + 0.0018 * (1.0 - max(dot(n, u_lightDir), 0.0));
-  float s = 0.0;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      s += texture(u_shadowMap, vec3(p.xy + vec2(float(x), float(y)) * u_texel, p.z - bias));
+  // percentage-closer filtering: 3x3 on phones, 5x5 on computers; each tap is
+  // itself bilinear, so edges come out soft
+  int R = int(u_pcf);
+  float s = 0.0, wsum = 0.0;
+  for (int x = -2; x <= 2; x++) {
+    for (int y = -2; y <= 2; y++) {
+      if (abs(x) > R || abs(y) > R) continue;
+      float w = 1.0 - 0.12 * float(abs(x) + abs(y));
+      s += w * texture(u_shadowMap, vec3(p.xy + vec2(float(x), float(y)) * u_texel, p.z - bias));
+      wsum += w;
     }
   }
-  return s / 9.0;
+  return s / wsum;
 }
 vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+// mirrors seaBed() in world/build.js
+float seaBed(float r) {
+  if (r <= 73.0) return 0.0;
+  if (r <= 79.0) return -0.35 * smoothstep(73.0, 79.0, r);
+  if (r <= 92.0) return -0.35 - 1.65 * smoothstep(79.0, 92.0, r);
+  return -2.0 - (r - 92.0) * 0.08;
+}
 
 void main() {
   int mat = int(v_material + 0.5);
@@ -110,6 +179,41 @@ void main() {
     n = normalize(vec3(sin(p.x * 1.1 + t * 1.3) * 0.07 + sin(p.y * 1.7 - t * 1.1) * 0.05, 1.0,
                        cos(p.y * 0.9 + t * 1.2) * 0.07 + cos(p.x * 1.5 + t * 0.8) * 0.05));
   }
+  float foam = 0.0;
+  if (mat == 7) {
+    vec2 p = v_world.xz;
+    float t = u_time;
+    float r = length(p);
+    float depth = v_world.y - seaBed(r);
+    n = normalize(vec3(
+      sin(p.x * 0.6 + t * 1.1) * 0.05 + sin(p.y * 1.3 - t * 1.4) * 0.035 + sin((p.x + p.y) * 2.9 + t * 2.1) * 0.02 * (1.0 + u_wet * 2.0),
+      1.0,
+      cos(p.y * 0.55 + t * 1.0) * 0.05 + cos(p.x * 1.2 + t * 0.9) * 0.035 + cos((p.x - p.y) * 2.6 - t * 1.9) * 0.02 * (1.0 + u_wet * 2.0)));
+    // clear shallows over sand, turquoise, then deep teal
+    vec3 shallow = toLinear(vec3(0.27, 0.76, 0.72));
+    vec3 deep = toLinear(vec3(0.05, 0.3, 0.42));
+    vec3 sand = toLinear(vec3(0.84, 0.74, 0.56));
+    base = mix(sand, mix(shallow, deep, smoothstep(0.25, 2.6, depth)), smoothstep(0.0, 0.45, depth));
+    // foam: a white fringe where the water is thinnest, lines rolling in to the shore,
+    // and a few whitecaps further out
+    float shore = r - 76.1;
+    float ang = atan(p.y, p.x);
+    float wob = sin(ang * 23.0 + t * 0.35) * 0.55 + sin(ang * 57.0 - t * 0.6) * 0.3;
+    float bands = sin((shore + wob) * 2.1 + t * 2.2);
+    foam = max(1.0 - smoothstep(0.03, 0.16, depth), smoothstep(0.86, 0.98, bands) * (1.0 - smoothstep(0.0, 8.0, shore)) * 0.9);
+    float caps = sin(p.x * 0.31 + t * 0.7) * sin(p.y * 0.27 - t * 0.5) * sin((p.x + p.y) * 0.17 + t * 0.4);
+    foam = max(foam, smoothstep(0.55, 0.62, caps) * smoothstep(6.0, 30.0, shore) * 0.5);
+  }
+  if (mat == 9) {
+    // ground: soft patches of lush and sun-dried grass (or damp and dry sand)
+    vec2 p = v_world.xz;
+    float lush = vnoise(p * 0.055) * 0.55 + vnoise(p * 0.19) * 0.3 + vnoise(p * 0.62) * 0.15;
+    float dry = smoothstep(0.55, 0.85, vnoise(p * 0.035 + 17.0));
+    base *= mix(0.8, 1.14, lush);
+    base = mix(base, base * vec3(1.2, 1.08, 0.72), dry * 0.55);
+  }
+  // rain darkens and polishes upward-facing ground, roads and roofs
+  if (u_wet > 0.0 && (mat == 0 || mat == 4 || mat == 9) && n.y > 0.6) base *= 1.0 - 0.28 * u_wet;
   float ndl = max(dot(n, u_lightDir), 0.0);
   float sh = u_shadows > 0.5 ? shadowAt(n) : 1.0;
 
@@ -125,17 +229,25 @@ void main() {
     col = base * (hemi + u_sun * ndl * sh);
   }
   if (mat == 1) col += base * u_sun * 0.3 * pow(max(dot(-u_lightDir, V), 0.0), 3.0);
+  if (mat == 0 || mat == 1 || mat == 4) {
+    // a soft rim of sky light so shapes stand out from the ground
+    float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0) * (1.0 - step(0.85, n.y));
+    col += base * u_sky * rim * 0.9;
+  }
 
-  float gloss = mat == 2 ? 1.0 : mat == 3 ? 0.85 : mat == 4 ? 0.45 : 0.0;
+  float gloss = mat == 2 || mat == 7 ? 1.0 - foam : mat == 3 ? 0.85 : mat == 4 ? 0.45 : 0.0;
+  if (u_wet > 0.0 && (mat == 0 || mat == 4 || mat == 9) && n.y > 0.6) gloss = max(gloss, 0.55 * u_wet);
   if (gloss > 0.0) {
     vec3 H = normalize(u_lightDir + V);
     float spec = pow(max(dot(n, H), 0.0), mix(24.0, 280.0, gloss)) * sh;
     float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
     vec3 r = reflect(-V, n);
     vec3 sky = mix(u_reflHorizon, u_reflTop, clamp(r.y, 0.0, 1.0));
-    col = mix(col, sky, clamp(fres * gloss * (mat == 2 ? 1.3 : 0.7), 0.0, 1.0));
-    col += u_sun * spec * gloss * (mat == 2 ? 3.5 : 1.8);
+    bool wet = mat == 2 || mat == 7;
+    col = mix(col, sky, clamp(fres * gloss * (wet ? 1.3 : 0.7), 0.0, 1.0));
+    col += u_sun * spec * gloss * (wet ? 3.5 : 1.8);
   }
+  if (foam > 0.0) col = mix(col, vec3(0.92, 0.96, 0.97) * (hemi * 1.15 + u_sun * (ndl * 0.8 + 0.2) * sh), foam);
   if (mat == 2 && n.y < 0.5) {
     float s = sin(v_world.y * 2.6 + u_time * 9.0 + v_world.x * 1.7 + v_world.z * 1.3);
     col = mix(col, vec3(0.85, 0.92, 1.0) * (u_sky + 0.4), 0.3 + 0.22 * s);
@@ -314,7 +426,7 @@ export class Mesh {
 }
 
 export class Renderer {
-  constructor(canvas, { shadowSize = 2048, maxDpr = 2, post = false } = {}) {
+  constructor(canvas, { shadowSize = 2048, maxDpr = 2, post = false, pcf = 1 } = {}) {
     // With post-processing on, anti-aliasing happens in our own multisampled target.
     const gl = canvas.getContext('webgl2', { antialias: !post, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('WebGL2 is not available');
@@ -324,7 +436,7 @@ export class Renderer {
     this.main = program(gl, MAIN_VS, MAIN_FS, [
       'u_viewProj', 'u_lightViewProj', 'u_model', 'u_lightDir', 'u_sun', 'u_sky', 'u_ground',
       'u_fogColor', 'u_fog', 'u_camera', 'u_shadowMap', 'u_texel', 'u_shadows',
-      'u_time', 'u_night', 'u_exposure', 'u_saturation', 'u_alphaMode', 'u_bloomGain', 'u_reflTop', 'u_reflHorizon', 'u_lights', 'u_lightColor', 'u_headPos', 'u_headDir',
+      'u_time', 'u_night', 'u_exposure', 'u_saturation', 'u_alphaMode', 'u_bloomGain', 'u_wet', 'u_rover', 'u_focus', 'u_grassSize', 'u_grassMask', 'u_pcf', 'u_reflTop', 'u_reflHorizon', 'u_lights', 'u_lightColor', 'u_headPos', 'u_headDir',
     ]);
     this.depth = program(gl, DEPTH_VS, DEPTH_FS, ['u_lightViewProj', 'u_model']);
     this.post = false;
@@ -356,8 +468,13 @@ export class Renderer {
     gl.vertexAttrib4f(6, 0, 0, 0, 1);
     gl.vertexAttrib4f(7, 1, 1, 1, 0);
 
-    this.shadowSize = shadowSize;
-    this.shadows = this.#setupShadows(shadowSize);
+    this.shadowSize = Math.min(shadowSize, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048);
+    this.shadows = this.#setupShadows(this.shadowSize);
+    this.pcf = pcf;
+    // a 1x1 stand-in until a grass map is supplied
+    this.blank = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.blank);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
@@ -493,6 +610,20 @@ export class Renderer {
     gl.bindVertexArray(null);
   }
 
+  // Where grass may grow: an R8 map covering x and z from -extent to +extent.
+  grassMask({ size, extent, data }) {
+    const gl = this.gl;
+    this.maskTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.maskTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, size, size, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.maskExtent = extent;
+  }
+
   mesh(geo, maxInstances = 0) {
     return new Mesh(this.gl, geo, maxInstances);
   }
@@ -556,11 +687,20 @@ export class Renderer {
     gl.uniform3fv(loc.u_camera, frame.camera);
     gl.uniform1f(loc.u_texel, 1 / this.shadowSize);
     gl.uniform1f(loc.u_shadows, this.shadows ? 1 : 0);
+    gl.uniform1f(loc.u_pcf, this.pcf);
     gl.uniform1f(loc.u_time, frame.time);
     gl.uniform1f(loc.u_night, frame.night);
     gl.uniform1f(loc.u_exposure, frame.exposure);
     gl.uniform1f(loc.u_saturation, frame.saturation ?? 1);
     gl.uniform1f(loc.u_bloomGain, frame.bloomGain ?? 0.5);
+    gl.uniform1f(loc.u_wet, frame.wet ?? 0);
+    gl.uniform3fv(loc.u_rover, frame.rover ?? [1e5, 0, 1e5]);
+    gl.uniform3fv(loc.u_focus, frame.focus ?? [0, 0, 0]);
+    gl.uniform1f(loc.u_grassSize, frame.grassSize ?? 56);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.maskTex || this.blank);
+    gl.uniform1i(loc.u_grassMask, 1);
+    gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(loc.u_alphaMode, 0);
     gl.uniform3fv(loc.u_reflTop, frame.reflTop);
     gl.uniform3fv(loc.u_reflHorizon, frame.reflHorizon);

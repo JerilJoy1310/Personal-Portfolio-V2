@@ -6,7 +6,10 @@ import { PALETTE as P } from './palette.js';
 import { Colliders } from './colliders.js';
 
 export const ISLAND_R = 84;
-export const BOUNDARY = 79;
+export const LAND_R = 73;     // the grass ends and the beach begins
+export const SEA_LEVEL = -0.18;
+export const SHORE_R = 76.1;  // where the beach meets the water
+export const BOUNDARY = 83;   // the rover can wade out until the water reaches its doors
 const RING_R = 44;
 const ZONE_D = 63;
 const APPROACH_D = 51;
@@ -15,6 +18,35 @@ const BUILDING_Z = -57;
 const PLAZA = { x: 0, z: 1, r: 20 };
 // The jump ramp's runway: kept clear of lamps, trees and rocks.
 const RUNWAY = [16, -0.5, 84, 8.5];
+
+const smooth01 = (t) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
+// Height of the land and the sea bed by distance from the centre.
+// The sea shader in renderer.js mirrors these numbers.
+export function seaBed(r) {
+  if (r <= LAND_R) return 0;
+  if (r <= 79) return -0.35 * smooth01((r - LAND_R) / (79 - LAND_R));
+  if (r <= 92) return -0.35 - 1.65 * smooth01((r - 79) / 13);
+  return -2 - (r - 92) * 0.08;
+}
+
+// The sea: rings that get wider towards the horizon. Waves, colour and foam are
+// worked out in the shader from the distance to the shore.
+function buildSea() {
+  const g = new Geo();
+  const radii = [];
+  for (let r = 74; r < 100; r += 1) radii.push(r);
+  for (let r = 100; r < 680; r *= 1.07) radii.push(r);
+  const SEG = 192;
+  const col = withMat(hex('#3fa7a3'), MAT.sea);
+  const p = (r, a) => [Math.cos(a) * r, SEA_LEVEL, Math.sin(a) * r];
+  for (let i = 0; i < radii.length - 1; i++) {
+    for (let j = 0; j < SEG; j++) {
+      const a0 = (j / SEG) * TAU, a1 = ((j + 1) / SEG) * TAU;
+      g.quad(p(radii[i], a0), p(radii[i + 1], a0), p(radii[i + 1], a1), p(radii[i], a1), col, [0, -1, 0]);
+    }
+  }
+  return g;
+}
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const polar = (deg, r) => [Math.cos(rad(deg)) * r, Math.sin(rad(deg)) * r];
@@ -96,7 +128,7 @@ function roundTree(rand) {
 }
 
 function rock(rand, s) {
-  return sphere(s, 1, mix(C('rock'), hex('#9b9086'), rand()), { y: s * 0.35, jitter: 0.25, squash: 0.7, seed: Math.floor(rand() * 1e6) });
+  return sphere(s, 1, mix(C('rock'), hex('#9b9086'), rand()), { y: s * 0.35, jitter: 0.25, squash: 0.7, seed: Math.floor(rand() * 1e6), smooth: false });
 }
 
 function bush(rand) {
@@ -378,7 +410,7 @@ function buildRamp(g, r) {
 
 // Ground height for the rover (ramps rise out of the flat island).
 export function groundHeight(ramps, x, z) {
-  let h = 0;
+  let h = seaBed(Math.hypot(x, z));
   for (const r of ramps) {
     const dx = x - r.sx, dz = z - r.sz;
     const u = dx * Math.sin(r.heading) + dz * Math.cos(r.heading);
@@ -409,7 +441,7 @@ export function buildWorld(content) {
   const g = new Geo();
   const col = new Colliders(8);
   const graph = new Graph();
-  const f = { leds: [], badges: [], beacons: [], lamps: [], hologram: null, rocket: null, towerRings: null, pond: null, boat: null, falls: null };
+  const f = { leds: [], badges: [], beacons: [], lamps: [], hologram: null, rocket: null, towerRings: null, pond: null, boat: null, falls: null, spring: null, mouth: null };
   const zones = [];
   const keepOut = [];
   const roads = [];
@@ -417,25 +449,40 @@ export function buildWorld(content) {
   // Terrain
   const below = [0, -1, 0];
   const greens = [C('paddy'), C('paddyDark'), C('paddyLight')];
-  const RINGS = 20, SEG = 120;
+  const RINGS = 18, SEG = 120;
+  const lawn = withMat(mix(greens[0], greens[2], 0.12), MAT.ground);
   for (let i = 0; i < RINGS; i++) {
-    const r0 = (ISLAND_R * i) / RINGS, r1 = (ISLAND_R * (i + 1)) / RINGS;
+    const r0 = (LAND_R * i) / RINGS, r1 = (LAND_R * (i + 1)) / RINGS;
     for (let j = 0; j < SEG; j++) {
       const a0 = (j / SEG) * TAU, a1 = ((j + 1) / SEG) * TAU;
       const p00 = [Math.cos(a0) * r0, 0, Math.sin(a0) * r0], p01 = [Math.cos(a1) * r0, 0, Math.sin(a1) * r0];
       const p10 = [Math.cos(a0) * r1, 0, Math.sin(a0) * r1], p11 = [Math.cos(a1) * r1, 0, Math.sin(a1) * r1];
-      g.tri(p00, p10, p11, mix(greens[0], greens[1 + (rand() < 0.5 ? 1 : 0)], rand() * 0.55), below);
-      g.tri(p00, p11, p01, mix(greens[0], greens[1 + (rand() < 0.5 ? 1 : 0)], rand() * 0.55), below);
+      // one lawn colour; the shader paints soft patches of lush and sun-dried grass
+      g.tri(p00, p10, p11, lawn, below);
+      g.tri(p00, p11, p01, lawn, below);
     }
   }
-  g.add(cylinder(ISLAND_R, ISLAND_R, 1.1, 96, C('paddyDark'), { y: -1.1, capTop: false, capBottom: false }));
-  g.add(cylinder(ISLAND_R, ISLAND_R * 0.94, 5, 96, C('earth'), { y: -6.1, capTop: false, capBottom: false, sideFn: (i) => (i % 3 ? C('earth') : C('lateriteDark')) }));
-  g.add(cylinder(ISLAND_R * 0.94, 9, 30, 48, hex('#7a5d4c'), { y: -36.1, capTop: false, sideFn: (i) => (i % 2 ? hex('#7a5d4c') : hex('#684d3f')) }));
-  for (let i = 0; i < 14; i++) {
-    const a = rand() * 360, r = 30 + rand() * 40;
-    const [x, z] = polar(a, r);
-    g.add(sphere(4 + rand() * 5, 1, rand() < 0.5 ? hex('#7a5d4c') : C('lateriteDark'), { x, y: -8 - (1 - r / 80) * 20 - rand() * 6, z, jitter: 0.25, seed: i }));
+  // The beach: dry sand up top, darker wet sand where the waves wash in
+  {
+    const radii = [LAND_R, 73.7, 74.4, 75.1, 75.8, 76.5, 77.3, 78.2, 79.5, 81, 83, 86, 90];
+    const dry = [withMat(C('sand'), MAT.ground), withMat(hex('#ead6ab'), MAT.ground)], wet = [withMat(hex('#c4a97c'), MAT.ground), withMat(hex('#bfa477'), MAT.ground)];
+    for (let i = 0; i < radii.length - 1; i++) {
+      const r0 = radii[i], r1 = radii[i + 1], y0 = seaBed(r0), y1 = seaBed(r1);
+      for (let j = 0; j < SEG; j++) {
+        const a0 = (j / SEG) * TAU, a1 = ((j + 1) / SEG) * TAU;
+        const P0 = (r, y, a) => [Math.cos(a) * r, y, Math.sin(a) * r];
+        const pick = () => ((y0 + y1) / 2 > SEA_LEVEL + 0.06 ? dry[Math.floor(rand() * 2)] : wet[Math.floor(rand() * 2)]);
+        g.tri(P0(r0, y0, a0), P0(r1, y1, a0), P0(r1, y1, a1), pick(), below);
+        g.tri(P0(r0, y0, a0), P0(r1, y1, a1), P0(r0, y0, a1), pick(), below);
+      }
+    }
+    // shells and pebbles on the sand
+    for (let i = 0; i < 70; i++) {
+      const a = rand() * TAU, r = LAND_R + 0.4 + rand() * 2.6;
+      g.add(box(0.12, 0.05, 0.09, rand() < 0.5 ? hex('#f7efe2') : hex('#d8b9a0'), { x: Math.cos(a) * r, y: seaBed(r) + 0.02, z: Math.sin(a) * r }));
+    }
   }
+  const groundEnd = g.data.length; // everything after this sits on the ground
 
   // Plaza with the name
   paving(g, PLAZA.x, PLAZA.z, PLAZA.r, rand);
@@ -580,41 +627,29 @@ export function buildWorld(content) {
     keepOut.push({ rect: [fx - 5.5, fz - 4, fx + 5.5, fz + 4] });
   }
 
-  // A spring and stream that spill off the island edge as a waterfall
+  // A spring and a stream that runs down to the beach
   {
     const A = 37;
     const water = withMat(C('teal'), MAT.water);
-    const [sx, sz] = polar(A, 70);
+    const [sx, sz] = polar(A, 64);
     g.add(disc(3.4, 20, C('sand'), { x: sx, y: 0.026, z: sz }));
     g.add(disc(2.9, 20, water, { x: sx, y: 0.064, z: sz }));
     const stream = [];
-    for (let r = 70; r <= ISLAND_R + 0.4; r += 2) stream.push(polar(A + Math.sin(r * 0.5) * 1.4, r));
+    for (let r = 64; r <= LAND_R + 0.6; r += 1.5) stream.push(polar(A + Math.sin(r * 0.5) * 1.4, r));
     g.add(strip(stream, 3.0, C('sand'), 0.028));
     g.add(strip(stream, 2.2, water, 0.066));
     const [ux, uz] = [Math.cos(rad(A)), Math.sin(rad(A))];
     const [tx, tz] = [-uz, ux];
-    const lip = polar(A + Math.sin((ISLAND_R + 0.4) * 0.5) * 1.4, ISLAND_R + 0.4);
-    const sheet = new Geo();
-    const hw = 1.1;
-    let prev = null;
-    for (let k = 0; k <= 14; k++) {
-      const drop = k * 2.2, out = 0.4 + Math.sqrt(drop) * 0.9;
-      const cx = lip[0] + ux * out, cz = lip[1] + uz * out, y = 0.03 - drop;
-      const w = hw + k * 0.06;
-      const cur = [[cx - tx * w, y, cz - tz * w], [cx + tx * w, y, cz + tz * w]];
-      if (prev) sheet.quad(prev[0], prev[1], cur[1], cur[0], water, [cx - ux * 4, y + 1, cz - uz * 4]);
-      prev = cur;
-    }
-    g.add(sheet);
-    for (let i = 0; i < 10; i++) {
-      const r = 71 + rand() * 13, side = rand() < 0.5 ? -1 : 1;
+    for (let i = 0; i < 8; i++) {
+      const r = 65 + rand() * 7.5, side = rand() < 0.5 ? -1 : 1;
       const [bx, bz] = polar(A + Math.sin(r * 0.5) * 1.4, r);
       g.place(rock(rand, 0.3 + rand() * 0.35), bx + tx * side * (1.8 + rand() * 0.6), 0, bz + tz * side * (1.8 + rand() * 0.6), rand() * TAU);
     }
     col.circle(sx, sz, 3.2, 'spring');
     keepOut.push({ x: sx, z: sz, r: 6 });
-    for (let r = 70; r <= ISLAND_R; r += 3) { const [bx, bz] = polar(A, r); keepOut.push({ x: bx, z: bz, r: 3.5 }); }
-    f.falls = { x: lip[0] + ux * 6, y: -30, z: lip[1] + uz * 6 };
+    for (let r = 64; r <= ISLAND_R; r += 3) { const [bx, bz] = polar(A, r); keepOut.push({ x: bx, z: bz, r: 3.5 }); }
+    f.spring = { x: sx, z: sz, r: 2.9 };
+    f.mouth = polar(A + Math.sin((LAND_R + 0.6) * 0.5) * 1.4, LAND_R + 2.5);
   }
 
   // ----- Playground: a jump ramp, a cone slalom and a bowling alley -----
@@ -636,7 +671,7 @@ export function buildWorld(content) {
   // Scenery scatter
   const blocked = (x, z, clear) => {
     const d = Math.hypot(x, z);
-    if (d > ISLAND_R - 4) return true;
+    if (d > LAND_R - 1.5) return true;
     if (Math.abs(d - RING_R) < 4.6 + clear) return true;
     for (const [a, b] of roads) if (distToSegment(x, z, a[0], a[1], b[0], b[1]) < 3.6 + clear) return true;
     for (const k of keepOut) {
@@ -649,7 +684,7 @@ export function buildWorld(content) {
   const scatter = (count, clear, place, tries = 30) => {
     let made = 0;
     for (let n = 0; n < count * tries && made < count; n++) {
-      const a = rand() * TAU, r = Math.sqrt(rand()) * (ISLAND_R - 4);
+      const a = rand() * TAU, r = Math.sqrt(rand()) * (LAND_R - 1.5);
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       if (blocked(x, z, clear)) continue;
       place(x, z);
@@ -668,13 +703,28 @@ export function buildWorld(content) {
 
   scatter(900, 0.1, (x, z) => g.place(tuft(rand), x, 0, z, rand() * TAU));
 
+  // Coconut palms along the beach, leaning out over the water
+  {
+    let made = 0;
+    for (let n = 0; n < 400 && made < 30; n++) {
+      const a = rand() * TAU, r = LAND_R + 0.6 + rand() * 1.8;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (x > RUNWAY[0] - 2 && z > RUNWAY[1] - 2 && z < RUNWAY[3] + 2) continue;
+      if (keepOut.some((k) => !k.rect && Math.hypot(x - k.x, z - k.z) < k.r)) continue;
+      if (!col.free(x, z, 2.2)) continue;
+      g.place(palm(rand), x, seaBed(r), z);
+      col.circle(x, z, 0.45);
+      made++;
+    }
+  }
+
   // Far-off islets for depth
   for (let i = 0; i < 5; i++) {
     const a = 20 + i * 72 + rand() * 20, r = 135 + rand() * 30;
     const [x, z] = polar(a, r);
-    const y = -6 + rand() * 10, s = 6 + rand() * 5;
+    const y = 0.1 + rand() * 0.4, s = 6 + rand() * 5;
     g.add(cylinder(s, s, 0.6, 16, C('paddy'), { x, y, z }));
-    g.add(cylinder(s, 1.5, s * 1.4, 16, C('rock'), { x, y: y - s * 1.4, z }));
+    g.add(cylinder(s + 1.4, s + 0.2, 0.8, 16, C('sand'), { x, y: y - 0.62, z }));
     g.place(palm(rand), x + 1, y + 0.6, z - 1);
     g.place(roundTree(rand), x - 2, y + 0.6, z + 1);
   }
@@ -685,10 +735,44 @@ export function buildWorld(content) {
   const tour = order.map((id) => zones.find((z) => z.id === id)).filter(Boolean);
 
   return {
-    geo: g, colliders: col, zones, tour, graph, spawn, features: f,
+    geo: g, sea: buildSea(), grassMask: grassMask(g, groundEnd), colliders: col, zones, tour, graph, spawn, features: f,
     ground: (x, z) => groundHeight(ramps, x, z),
+    seaLevel: SEA_LEVEL, shore: SHORE_R,
     boundary: BOUNDARY, radius: ISLAND_R, ringRadius: RING_R, plaza: PLAZA,
   };
+}
+
+// Where grass may grow: open lawn, not under roads, paving, water, buildings or
+// rocks. Made by marking every flat-ish triangle that sits on the ground.
+function grassMask(g, from, N = 320, E = 80) {
+  const data = new Uint8Array(N * N);
+  const cell = (2 * E) / N;
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const x = -E + (i + 0.5) * cell, z = -E + (j + 0.5) * cell;
+      if (Math.hypot(x, z) < LAND_R - 1) data[j * N + i] = 255;
+    }
+  }
+  const d = g.data;
+  for (let k = from; k + 32 < d.length; k += 33) {
+    if (d[k + 10] === MAT.foliage) continue;
+    if (Math.min(d[k + 1], d[k + 12], d[k + 23]) > 2.5) continue;
+    const ax = d[k], az = d[k + 2], bx = d[k + 11], bz = d[k + 13], cx = d[k + 22], cz = d[k + 24];
+    const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+    if (Math.abs(area) < 1e-4) continue;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) + E) / cell)), i1 = Math.min(N - 1, Math.floor((Math.max(ax, bx, cx) + E) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) + E) / cell)), j1 = Math.min(N - 1, Math.floor((Math.max(az, bz, cz) + E) / cell));
+    for (let j = j0; j <= j1; j++) {
+      const z = -E + (j + 0.5) * cell;
+      for (let i = i0; i <= i1; i++) {
+        const x = -E + (i + 0.5) * cell;
+        const w0 = ((bx - x) * (cz - z) - (cx - x) * (bz - z)) / area;
+        const w1 = ((cx - x) * (az - z) - (ax - x) * (cz - z)) / area;
+        if (w0 >= -0.02 && w1 >= -0.02 && w0 + w1 <= 1.02) data[j * N + i] = 0;
+      }
+    }
+  }
+  return { size: N, extent: E, data };
 }
 
 function monthIndex(s) {
