@@ -128,7 +128,7 @@ export class Sound {
     this.engineGain.gain.value = 0;
     this.engineFilter = ctx.createBiquadFilter();
     this.engineFilter.type = 'lowpass';
-    this.engineFilter.Q.value = 3;
+    this.engineFilter.Q.value = 1.4;
     this.engineFilter.frequency.value = 300;
     this.engA = this.#osc('sawtooth', 50);
     this.engB = this.#osc('sawtooth', 50, 14);
@@ -227,13 +227,14 @@ export class Sound {
     this.engA.frequency.setTargetAtTime(f, now, 0.06);
     this.engB.frequency.setTargetAtTime(f, now, 0.06);
     this.engSub.frequency.setTargetAtTime(f / 2, now, 0.06);
-    this.engineFilter.frequency.setTargetAtTime(220 + speed * 55 + throttle * 380, now, 0.08);
-    this.engineGain.gain.setTargetAtTime(0.045 + throttle * 0.035 + Math.min(0.03, speed * 0.002), now, 0.1);
+    this.engineFilter.frequency.setTargetAtTime(170 + speed * 32 + throttle * 200, now, 0.08);
+    // kept low: a soft hum under the music, not a roar
+    this.engineGain.gain.setTargetAtTime(0.014 + throttle * 0.012 + Math.min(0.01, speed * 0.0007), now, 0.1);
     const skid = rover.air ? 0 : Math.max(0, Math.min(1, (rover.slip - 2.4) / 4));
-    this.squealGain.gain.setTargetAtTime(skid * 0.05, now, 0.05);
+    this.squealGain.gain.setTargetAtTime(skid * 0.025, now, 0.05);
     this.squealTone.frequency.setTargetAtTime(900 + speed * 12, now, 0.1);
     const wading = rover.depth > 0.03;
-    this.rollGain.gain.setTargetAtTime(rover.air || wading ? 0 : Math.min(0.09, speed * 0.006), now, 0.08);
+    this.rollGain.gain.setTargetAtTime(rover.air || wading ? 0 : Math.min(0.045, speed * 0.003), now, 0.08);
     const churn = wading ? Math.min(1, speed / 7) * Math.min(1, rover.depth * 3) : 0;
     this.churnGain.gain.setTargetAtTime(churn * 0.14, now, 0.08);
     this.rainGain.gain.setTargetAtTime(rain * 0.12, now, 0.4);
